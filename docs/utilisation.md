@@ -4,7 +4,7 @@
 
 Adresse : la page GitHub Pages de ce dépôt (onglet **About** du dépôt, lien en haut à droite).
 
-1. Choisir l'**année de l'EAR**, puis déposer le **fichier des communes** (.ods, .xlsx ou .csv). Colonnes obligatoires : `Code commune`, `Catégorie` (PC ou TPC), `Territoire EAR`. Colonne facultative : `Population` (sinon prise sur geo.api.gouv.fr). Le fichier est lu dans le navigateur ; rien n'est envoyé à ce stade.
+1. Choisir l'**année de l'EAR** (ou **Essai** pour tester : la demande est marquée comme essai, rien n'entre dans l'historique), puis déposer le **fichier des communes** (.ods, .xlsx ou .csv). Colonnes obligatoires : `Code commune`, `Catégorie` (PC ou TPC), `Territoire EAR`. Colonne facultative : `Population` (sinon prise sur geo.api.gouv.fr). Le fichier est lu dans le navigateur ; rien n'est envoyé à ce stade.
 2. En cas d'erreur, la page liste les lignes à corriger (code inconnu, catégorie non reconnue, doublon…). Corriger dans le tableur, puis redéposer.
 3. Ajuster si besoin les **règles** : trajet maximal, taille des sessions, nombre de sessions PC et TPC.
 4. La page propose les **sessions** de la dernière répartition calculée et y affecte les communes au plus court trajet (en moins d'une seconde). On peut retirer une session ou en ajouter une dans une commune du fichier : l'affectation est recalculée aussitôt. Les communes nouvelles, absentes du cache, ont un temps de trajet **estimé à vol d'oiseau** (signalé).
@@ -36,7 +36,7 @@ campagnes/ear2028/
   journal.md
 ```
 
-Une relance de la même année crée `essai-02/`, sans rien écraser. Options utiles : `--hors-ligne` (cache seul, aucun appel réseau), `--sans-optimisation` (tout préparer sans lancer le solveur).
+Une relance de la même année crée `essai-02/`, sans rien écraser. Pour un essai : `ear campagne essai FICHIER` range tout dans `campagnes/essais/AAAAMMJJ-HHMMSS/`, ignoré par Git, hors historique. Options utiles : `--hors-ligne` (cache seul, aucun appel réseau), `--sans-optimisation` (tout préparer sans lancer le solveur).
 
 Les sessions retenues dans la page figurent dans le ticket (`lieu:type`). Pour repartir de ces sessions et seulement réaffecter les communes : commande `reassign` de l'optimiseur (`docs/outils/methodes-de-resolution.md`).
 

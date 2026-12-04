@@ -80,3 +80,44 @@ def test_campagne_arretee_sur_fichier_errone(tmp_path: Path):
     journal = (racine / "campagnes" / "ear2028" / "journal.md").read_text(encoding="utf-8")
     assert "Ligne 3 : catégorie « XX » non reconnue" in journal
     assert not (racine / "campagnes" / "ear2028" / "calcul").exists()
+
+
+def test_essai_hors_historique(tmp_path: Path, monkeypatch):
+    from ear_campagne.campagne import ESSAI, etiquette
+    from ear_campagne.communes import verifier_nom_fichier
+
+    assert verifier_nom_fichier("n'importe quoi 2019.xlsx", ESSAI) == ("communes_essai.xlsx", None)
+    assert etiquette(ESSAI) == "essai" and etiquette(2028) == "ear2028"
+    dossier = dossier_campagne(tmp_path, ESSAI)
+    assert dossier.parent == tmp_path / "essais"
+
+    racine = tmp_path / "depot"
+    _referentiel(racine)
+    config = racine / "code" / "optimiseur" / "config"
+    config.mkdir(parents=True)
+    (config / "config_ear2027.yaml").write_text(
+        (RACINE / "code" / "optimiseur" / "config" / "config_ear2027.yaml").read_text(encoding="utf-8"),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(module, "trajets_depuis_cache",
+                        lambda communes, racine, T, hors_ligne: ([("01001", "01001", 0)], {"cached": 0}, []))
+    fichier = _fichier(tmp_path, "Code commune;Catégorie;Territoire EAR\n01001;PC;Nord\n")
+    code = lancer_campagne(fichier, ESSAI, Parametres(), racine, hors_ligne=True,
+                           sans_optimisation=True, afficher=lambda *_: None)
+    assert code == 0
+    assert not list((racine / "campagnes").glob("ear*"))
+    (essai,) = (racine / "campagnes" / "essais").iterdir()
+    assert (essai / "entree" / "communes_essai.csv").exists()
+
+
+def test_cli_annee_ou_essai():
+    import argparse
+
+    import pytest
+
+    from ear_campagne.cli import annee_ou_essai
+
+    assert annee_ou_essai("2028") == 2028
+    assert annee_ou_essai("Test") == "essai"
+    with pytest.raises(argparse.ArgumentTypeError):
+        annee_ou_essai("demain")

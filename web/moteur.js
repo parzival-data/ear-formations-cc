@@ -17,6 +17,8 @@
   const PENALITE_DEFICIT = 1e8;
   const PENALITE_NON_AFFECTE = 1e10;
   const RE_CODE = /^(\d{5}|2[AB]\d{3})$/;
+  /** Année « Essai » : contrôle et calcul sans historique. */
+  const ESSAI = "essai";
 
   const LIBELLES = {
     T: "Trajet maximal vers le lieu de formation (minutes)",
@@ -166,6 +168,7 @@
   function verifierNomFichier(nom, annee) {
     const point = nom.lastIndexOf(".");
     const suffixe = point >= 0 ? nom.slice(point).toLowerCase() : "";
+    if (annee === ESSAI) return { attendu: `communes_essai${suffixe}`, anomalie: null };
     const attendu = `communes_ear${annee}${suffixe}`;
     if (nom === attendu) return { attendu, anomalie: null };
     const base = point >= 0 ? nom.slice(0, point) : nom;
@@ -572,7 +575,7 @@
   }
 
   return {
-    LIBELLES, PENALITE_NON_AFFECTE, normaliserEntete, controlerTableau, verifierNomFichier, texteAnomalie,
+    LIBELLES, ESSAI, PENALITE_NON_AFFECTE, normaliserEntete, controlerTableau, verifierNomFichier, texteAnomalie,
     departementDuCode, infoGeoApi, enrichir, indexerTrajets, construireModele, coutArc, resoudreFlot, reaffecter,
     calculerObjectif, distanceKm,
   };

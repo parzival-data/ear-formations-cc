@@ -56,6 +56,7 @@
       const option = new Option(String(a), String(a), false, a === actuelle + 1);
       $("annee").add(option);
     }
+    $("annee").add(new Option("Essai (sans historique)", M.ESSAI));
   }
 
   function lireCsv(texte) {
@@ -126,7 +127,7 @@
     const zone = $("resultat-controle");
     zone.innerHTML = messages([["ok", `Lecture de ${fichier.name}…`]]);
     ["etape-parametres", "etape-sessions", "etape-envoi"].forEach((id) => ($(id).hidden = true));
-    const annee = Number($("annee").value);
+    const annee = $("annee").value === M.ESSAI ? M.ESSAI : Number($("annee").value);
     let anomalies = [];
     let communes = [];
     let attendu = fichier.name;
@@ -338,7 +339,11 @@
     const classeur = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(classeur, XLSX.utils.json_to_sheet(sessions), "Sessions");
     XLSX.utils.book_append_sheet(classeur, XLSX.utils.json_to_sheet(communes), "Communes");
-    XLSX.writeFile(classeur, `repartition_provisoire_ear${etat.annee}.xlsx`);
+    XLSX.writeFile(classeur, `repartition_provisoire_${etiquette()}.xlsx`);
+  }
+
+  function etiquette() {
+    return etat.annee === M.ESSAI ? "essai" : `ear${etat.annee}`;
   }
 
   function ouvrirTicket() {
@@ -351,7 +356,9 @@
       `Répartition provisoire : ${etat.resultat.sessions.length} sessions, trajet moyen ${s.moyen.toFixed(1)} min, max ${s.max} min, ${s.nonAffectees.length} commune(s) sans session`,
     ].join("\n");
     const champs = {
-      template: MODELE_TICKET, title: `Campagne EAR ${etat.annee}`, labels: "campagne",
+      template: MODELE_TICKET,
+      title: etat.annee === M.ESSAI ? "Essai (sans historique) : ne pas conserver" : `Campagne EAR ${etat.annee}`,
+      labels: etat.annee === M.ESSAI ? "essai" : "campagne",
       annee: String(etat.annee), trajet_max: p.T, max_cc: p.Q, min_cc: p.L, sessions_pc: p.f, sessions_tpc: p.k,
       sessions: etat.resultat.sessions.map((x) => `${x.pivot}:${x.type}`).join(" "),
       bilan, remarque: $("remarque").value,

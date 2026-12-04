@@ -36,3 +36,6 @@ code/temps-trajet/data/output/*
 code/temps-trajet/data/input/*
 !code/temps-trajet/data/input/.gitkeep
 code/temps-trajet/**/*.log
+
+# Campagnes : essais hors historique (ear campagne essai)
+campagnes/essais/

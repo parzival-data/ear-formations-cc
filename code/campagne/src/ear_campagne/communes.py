@@ -31,6 +31,9 @@ COLONNES_FACULTATIVES: dict[str, tuple[str, ...]] = {
     "logements": ("logements", "logement"),
 }
 
+ESSAI = "essai"
+"""Année « Essai » : contrôle et calcul sans historique (rien dans ``campagnes/earAAAA``)."""
+
 _RE_CODE = re.compile(r"^(\d{5}|2[AB]\d{3})$")
 _RE_ANNEE_NOM = re.compile(r"(?<!\d)(20\d{2})(?!\d)")
 
@@ -323,7 +326,7 @@ def controler_fichier(chemin: Path) -> ResultatControle:
     return controler_tableau(entetes, lignes)
 
 
-def verifier_nom_fichier(nom: str, annee: int) -> tuple[str, Anomalie | None]:
+def verifier_nom_fichier(nom: str, annee: int | str) -> tuple[str, Anomalie | None]:
     """Verifie le nom du fichier par rapport a l'annee de la campagne.
 
     Returns
@@ -334,6 +337,8 @@ def verifier_nom_fichier(nom: str, annee: int) -> tuple[str, Anomalie | None]:
     """
 
     suffixe = Path(nom).suffix.lower()
+    if annee == ESSAI:
+        return f"communes_essai{suffixe}", None
     attendu = f"communes_ear{annee}{suffixe}"
     if nom == attendu:
         return attendu, None
