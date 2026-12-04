@@ -249,6 +249,13 @@ def test_failure_is_counted_and_retried(settings):
         assert report["computed"] == 0
 
 
+SEED_STAGE = Path(__file__).resolve().parents[3] / "donnees/cache/travel_times.sqlite"
+
+
+@pytest.mark.skipif(
+    not SEED_STAGE.exists(),
+    reason="données du stage absentes (copie publique du dépôt, D-034)",
+)
 def test_ear2027_all_61140_candidates_are_cached(tmp_path, monkeypatch):
     """Données réelles, cache temporaire et échec immédiat au moindre HTTP."""
     root = Path(__file__).resolve().parents[3]
