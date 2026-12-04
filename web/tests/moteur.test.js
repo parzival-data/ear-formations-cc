@@ -51,7 +51,7 @@ const REGLES = {
   pivot_slots: { M_PC: 3, M_TPC: 1 },
   objective_weights: { w_t: 100, w_e: 1000, w_m: 20 },
   eligibility_costs: { infinity: 1e9, population_bands: [{ min: 1501, max: null, e_PC: 0, e_TPC: 0 }, { min: 0, max: 1500, e_PC: 100, e_TPC: 50 }] },
-  vitesse_estimation_kmh: 55, facteur_detour_estimation: 1.25,
+  estimation: { minutes_fixes: 20, minutes_par_km: 1 },
 };
 
 function petitModele(paires, params) {
@@ -96,6 +96,9 @@ test("commune nouvelle hors du cache : temps estimé à vol d'oiseau", () => {
   // C et D ne sont pas dans le cache : estimation ; A et B sont connues : A->B réel.
   assert.equal(modele.tau.get("A|B"), 10);
   assert.ok(modele.tau.get("C|A") > 0 && modele.estimees > 0);
+  // Estimation calée : 20 min + 1 min par km.
+  assert.equal(M.estimerMinutes(30, REGLES), 50);
+  assert.equal(modele.tau.get("C|A"), Math.ceil(20 + M.distanceKm({ lat: 45.1, lon: 5 }, { lat: 45, lon: 5 })));
 });
 
 test("sessions trop nombreuses et pivot interdit signalés", () => {

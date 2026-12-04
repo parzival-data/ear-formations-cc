@@ -232,6 +232,16 @@
   }
 
   /** Index des trajets du cache : "o|d" -> minutes, et communes présentes dans le cache. */
+  /**
+   * Temps estimé (minutes) pour une distance à vol d'oiseau (km) : droite
+   * calée sur les temps IGN du cache (regles.estimation, construire_donnees.py).
+   */
+  function estimerMinutes(km, regles) {
+    const e = regles.estimation;
+    if (e) return e.minutes_fixes + e.minutes_par_km * km;
+    return (km * regles.facteur_detour_estimation / regles.vitesse_estimation_kmh) * 60;
+  }
+
   function indexerTrajets(codes, paires) {
     const minutes = new Map();
     const connues = new Set();
@@ -274,7 +284,7 @@
         if (o.code === d.code) m = 0;
         else if (trajets.minutes.has(cle)) m = trajets.minutes.get(cle);
         else if (!trajets.connues.has(o.code) || !trajets.connues.has(d.code)) {
-          m = Math.ceil((distanceKm(o, d) * regles.facteur_detour_estimation / regles.vitesse_estimation_kmh) * 60);
+          m = Math.ceil(estimerMinutes(distanceKm(o, d), regles));
           estime = true;
         } else continue;
         if (m <= params.T) {
@@ -772,6 +782,6 @@
   return {
     LIBELLES, ESSAI, PENALITE_NON_AFFECTE, normaliserEntete, controlerTableau, verifierNomFichier, texteAnomalie,
     departementDuCode, infoGeoApi, enrichir, indexerTrajets, construireModele, coutArc, resoudreFlot, reaffecter,
-    calculerObjectif, distanceKm, proposerSessions, scoreRepartition,
+    calculerObjectif, distanceKm, estimerMinutes, proposerSessions, scoreRepartition,
   };
 });
