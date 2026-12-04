@@ -9,6 +9,7 @@ Exemples ::
     ear referentiel --depuis-ods donnees/brutes/cities_geocoded.ods
     ear trajets-region --compter             # compte ce qui reste a calculer
     ear trajets-region --max-paires 150000   # une nuit environ (5 requetes/s)
+    ear trajets-region --recalculer 38185    # route modifiee : refaire ses trajets
 """
 
 from __future__ import annotations
@@ -112,7 +113,9 @@ def commande_trajets_region(args: argparse.Namespace) -> int:
 
     departements = tuple(d.strip() for d in args.departements.split(",")) if args.departements else DEPARTEMENTS_ARA
     precalculer(racine_depot(), departements, rayon_km=args.rayon_km, pop_min_lieu=args.pop_min_lieu,
-                max_paires=args.max_paires, hors_ligne=args.hors_ligne, compter=args.compter)
+                max_paires=args.max_paires, hors_ligne=args.hors_ligne, compter=args.compter,
+                recalculer=tuple(c.strip() for c in (args.recalculer or "").split(",") if c.strip()),
+                avant=args.avant)
     return 0
 
 
@@ -161,6 +164,10 @@ def construire_parseur() -> argparse.ArgumentParser:
                         help="Compléter le référentiel et compter les trajets à calculer, sans appeler l'IGN")
     region.add_argument("--hors-ligne", action="store_true",
                         help="Compter avec le référentiel actuel (ni geo.api.gouv.fr ni IGN)")
+    region.add_argument("--recalculer", metavar="CODES",
+                        help="Recalculer tous les trajets de ces communes (ex. 38185,69123), même en cache")
+    region.add_argument("--avant", metavar="AAAA-MM-JJ",
+                        help="Recalculer aussi les trajets calculés avant cette date")
     region.set_defaults(fonction=commande_trajets_region)
     return parseur
 

@@ -304,3 +304,17 @@ def test_region_cache_is_reused_without_new_call(settings, tmp_path):
 
     report = compute_shared_routes(CITIES, settings, client=Refus(), now=NOW)
     assert report["missing_or_expired"] == 0 and report["cached"] == 2
+
+
+def test_newest_route_wins_across_files(settings, tmp_path):
+    region = tmp_path / "region"
+    region.mkdir()
+    with SharedRouteCache(region / "cache_01.csv", None) as cache:
+        recent = result()
+        cache.save(RouteResult("01001", "2A001", "ok", duration_sec=600, distance_m=9000,
+                               resource="bdtopo-osrm"), now=NOW + timedelta(days=1))
+    with SharedRouteCache(settings.shared_cache.path, settings.shared_cache.seed_sqlite_path,
+                          extra_paths=[region / "cache_01.csv"]) as cache:
+        # Le cache principal (graine, NOW) est plus ancien que le recalcul régional.
+        assert cache.get("01001", "2A001", now=NOW + timedelta(days=2)).minutes == 10
+    assert recent.duration_sec == 90

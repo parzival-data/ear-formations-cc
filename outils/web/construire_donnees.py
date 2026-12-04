@@ -48,18 +48,21 @@ def communes() -> list[dict]:
 
 def trajets(codes: list[str]) -> dict:
     index = {c: i for i, c in enumerate(codes)}
-    dernieres: dict[tuple[str, str], float] = {}
+    dernieres: dict[tuple[str, str], tuple[str, float]] = {}
     dossier = RACINE / "campagnes" / "trajets"
-    # Précalcul régional d'abord (ear trajets-region), cache principal ensuite : il fait foi.
+    # Cache principal et précalcul régional (ear trajets-region).
     for chemin in [*sorted((dossier / "region").glob("cache_*.csv")), dossier / "cache_trajets.csv"]:
         texte = chemin.read_text(encoding="utf-8")
         texte = texte[: texte.rfind("\n") + 1]  # ligne interrompue d'un calcul en cours
         for l in csv.DictReader(io.StringIO(texte)):
             o, d = l["origine"], l["destination"]
             if o in index and d in index and o != d:
-                dernieres[(o, d)] = float(l["minutes"])
+                # Le calcul le plus récent fait foi (recalcul forcé, ear trajets-region).
+                date = l["date_calcul"]
+                if (o, d) not in dernieres or date >= dernieres[(o, d)][0]:
+                    dernieres[(o, d)] = (date, float(l["minutes"]))
     plat: list[int] = []
-    for (o, d), minutes in sorted(dernieres.items()):
+    for (o, d), (_, minutes) in sorted(dernieres.items()):
         m = math.ceil(minutes)
         if m <= MINUTES_MAX:
             plat += [index[o], index[d], m]

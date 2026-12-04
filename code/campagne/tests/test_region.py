@@ -81,3 +81,22 @@ def test_precalcul_reprise_et_cache_par_departement(tmp_path):
                         afficher=messages.append)
     assert bilan["deja_connues"] == 1 and bilan["calculees"] == 1 and len(client.appels) == 2
     assert precalculer(tmp_path, ("01",), rayon_km=30, hors_ligne=True, afficher=messages.append)["manquantes"] == 0
+
+
+def test_recalcul_force_et_plus_recent_gagne(tmp_path):
+    preparer(tmp_path)
+    client = FauxClient()
+    precalculer(tmp_path, ("01",), rayon_km=30, telecharger=geo_api, client=client, afficher=lambda m: None)
+    assert len(client.appels) == 2
+    # Rien à refaire sans demande ; --recalculer 01003 refait ses deux trajets.
+    bilan = precalculer(tmp_path, ("01",), rayon_km=30, hors_ligne=True, afficher=lambda m: None)
+    assert bilan["manquantes"] == 0
+    bilan = precalculer(tmp_path, ("01",), rayon_km=30, recalculer=("01003",), telecharger=geo_api,
+                        client=client, afficher=lambda m: None)
+    assert bilan["calculees"] == 2 and len(client.appels) == 4
+    # --avant une date future : tout est refait.
+    bilan = precalculer(tmp_path, ("01",), rayon_km=30, avant="2999-01-01", hors_ligne=True,
+                        afficher=lambda m: None)
+    assert bilan["manquantes"] == 2
+    with pytest.raises(ValueError, match="hors des départements"):
+        precalculer(tmp_path, ("01",), recalculer=("38185",), hors_ligne=True, afficher=lambda m: None)
