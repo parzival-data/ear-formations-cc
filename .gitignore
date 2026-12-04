@@ -1,0 +1,38 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+*.egg-info/
+.coverage
+htmlcov/
+.env
+
+# Obsidian (réglages personnels)
+.obsidian/workspace*.json
+.obsidian/cache
+.trash/
+
+# Sorties du lanceur (régénérables)
+sorties/
+
+# Optimiseur : données préparées et sorties régénérables
+code/optimiseur/data/raw/*
+!code/optimiseur/data/raw/.gitkeep
+code/optimiseur/data/processed/*
+!code/optimiseur/data/processed/.gitkeep
+code/optimiseur/outputs/**/*
+!code/optimiseur/outputs/**/
+!code/optimiseur/outputs/**/.gitkeep
+code/optimiseur/config/_run_tmp.yaml
+
+# Temps de trajet : cache et sorties
+code/temps-trajet/data/cache/*
+!code/temps-trajet/data/cache/.gitkeep
+code/temps-trajet/data/output/*
+!code/temps-trajet/data/output/.gitkeep
+code/temps-trajet/data/input/*
+!code/temps-trajet/data/input/.gitkeep
+code/temps-trajet/**/*.log

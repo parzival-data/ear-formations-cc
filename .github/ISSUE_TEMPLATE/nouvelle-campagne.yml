@@ -1,0 +1,61 @@
+name: Nouvelle campagne EAR
+description: Demander le calcul définitif de la répartition des coordonnateurs en formations.
+title: "Campagne EAR "
+labels: ["campagne"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Les champs sont normalement préremplis par la page web. Il reste à **joindre le fichier des communes** ci-dessous.
+  - type: input
+    id: annee
+    attributes:
+      label: Année de l'EAR
+    validations:
+      required: true
+  - type: textarea
+    id: fichier
+    attributes:
+      label: Fichier des communes
+      description: Glissez ici le fichier communes_earAAAA.csv téléchargé depuis la page.
+    validations:
+      required: true
+  - type: input
+    id: trajet_max
+    attributes:
+      label: Trajet maximal vers le lieu de formation (minutes)
+      value: "60"
+  - type: input
+    id: max_cc
+    attributes:
+      label: Nombre maximal de coordonnateurs par session
+      value: "14"
+  - type: input
+    id: min_cc
+    attributes:
+      label: Nombre minimal de coordonnateurs par session
+      value: "6"
+  - type: input
+    id: sessions_pc
+    attributes:
+      label: Nombre maximal de sessions pour les communes PC
+      value: "50"
+  - type: input
+    id: sessions_tpc
+    attributes:
+      label: Nombre maximal de sessions pour les communes TPC
+      value: "5"
+  - type: textarea
+    id: sessions
+    attributes:
+      label: Sessions retenues dans la page (lieu:type)
+      description: Rempli par la page. Laisser tel quel.
+  - type: textarea
+    id: bilan
+    attributes:
+      label: Répartition provisoire
+      description: Rempli par la page.
+  - type: textarea
+    id: remarque
+    attributes:
+      label: Remarque
