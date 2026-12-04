@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Formations des coordonnateurs EAR</title>
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<style>
+  :root {
+    --fond: #f6f7f9; --carte: #ffffff; --texte: #1d2430; --doux: #5b6576; --bord: #d9dee6;
+    --accent: #1f5fae; --accent-texte: #ffffff; --ok: #1d7a46; --alerte: #9a6400; --erreur: #b3261e;
+    --fond-erreur: #fdecea; --fond-alerte: #fff6e0; --fond-ok: #e8f5ee;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fond: #14171c; --carte: #1d2128; --texte: #e6e9ee; --doux: #a3acba; --bord: #333a45;
+      --accent: #6ea8ff; --accent-texte: #0d1117; --ok: #5cc98a; --alerte: #f0b95a; --erreur: #ff8a80;
+      --fond-erreur: #3a1f1d; --fond-alerte: #3a2f17; --fond-ok: #183026;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header, main { max-width: 1100px; margin: 0 auto; padding: 0 16px; }
+  header { padding-top: 28px; padding-bottom: 8px; }
+  h1 { font-size: 1.6rem; margin: 0 0 4px; }
+  header p { margin: 0; color: var(--doux); }
+  section { background: var(--carte); border: 1px solid var(--bord); border-radius: 10px; padding: 20px; margin: 16px 0; }
+  section[hidden] { display: none; }
+  h2 { font-size: 1.15rem; margin: 0 0 12px; display: flex; gap: 10px; align-items: center; }
+  h2 .num { background: var(--accent); color: var(--accent-texte); border-radius: 50%; width: 1.7em; height: 1.7em; display: inline-grid; place-items: center; font-size: .85rem; }
+  .aide { color: var(--doux); font-size: .92rem; margin: 4px 0 12px; }
+  .ligne { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: .92rem; }
+  input, select, textarea, button { font: inherit; }
+  input[type=number], select, input[type=text], textarea { padding: 8px 10px; border: 1px solid var(--bord); border-radius: 6px; background: var(--fond); color: var(--texte); }
+  input[type=number] { width: 7em; }
+  textarea { width: 100%; min-height: 4em; }
+  button { padding: 9px 16px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--accent-texte); cursor: pointer; }
+  button.second { background: transparent; color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  .depot { border: 2px dashed var(--bord); border-radius: 10px; padding: 28px 16px; text-align: center; cursor: pointer; }
+  .depot.survol { border-color: var(--accent); }
+  .depot strong { color: var(--accent); }
+  .params { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+  .params label { justify-content: space-between; }
+  .bilan { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; margin: 12px 0; }
+  .bilan div { background: var(--fond); border-radius: 8px; padding: 10px 12px; }
+  .bilan b { display: block; font-size: 1.35rem; }
+  .bilan span { color: var(--doux); font-size: .85rem; }
+  .messages { list-style: none; padding: 0; margin: 8px 0; }
+  .messages li { padding: 6px 10px; border-radius: 6px; margin: 4px 0; }
+  .messages .erreur { background: var(--fond-erreur); color: var(--erreur); }
+  .messages .alerte { background: var(--fond-alerte); color: var(--alerte); }
+  .messages .ok { background: var(--fond-ok); color: var(--ok); }
+  .tableau { overflow-x: auto; max-height: 420px; border: 1px solid var(--bord); border-radius: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  th, td { padding: 6px 10px; border-bottom: 1px solid var(--bord); text-align: left; vertical-align: top; }
+  th { position: sticky; top: 0; background: var(--carte); }
+  td.n { text-align: right; font-variant-numeric: tabular-nums; }
+  td button { padding: 2px 10px; font-size: .85rem; }
+  #carte { height: 460px; border-radius: 8px; margin-top: 12px; }
+  .pastille { display: inline-block; width: .8em; height: .8em; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+  .etapes { margin: 8px 0 0; padding-left: 1.2em; }
+  footer { max-width: 1100px; margin: 0 auto; padding: 8px 16px 32px; color: var(--doux); font-size: .85rem; }
+  @media (max-width: 600px) { h1 { font-size: 1.3rem; } section { padding: 14px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Formations des coordonnateurs communaux (EAR)</h1>
+  <p>Déposez la liste des communes de la campagne, ajustez les sessions, puis envoyez le tout pour le calcul définitif.</p>
+</header>
+<main>
+  <section id="etape-fichier">
+    <h2><span class="num">1</span>Fichier des communes</h2>
+    <div class="ligne">
+      <label>Année de l'EAR <select id="annee"></select></label>
+    </div>
+    <p class="aide">Un tableur (.ods, .xlsx ou .csv) avec trois colonnes obligatoires : <b>Code commune</b>, <b>Catégorie</b> (PC ou TPC) et <b>Territoire EAR</b>. La colonne <b>Population</b> est facultative. Le fichier reste sur votre ordinateur.</p>
+    <div class="depot" id="depot" tabindex="0" role="button" aria-label="Choisir le fichier des communes">
+      <strong>Choisir un fichier</strong> ou le glisser ici
+      <input type="file" id="fichier" accept=".ods,.xlsx,.csv" hidden>
+    </div>
+    <div id="resultat-controle"></div>
+  </section>
+
+  <section id="etape-parametres" hidden>
+    <h2><span class="num">2</span>Règles de la répartition</h2>
+    <div class="params" id="params"></div>
+  </section>
+
+  <section id="etape-sessions" hidden>
+    <h2><span class="num">3</span>Sessions et répartition</h2>
+    <p class="aide">Les sessions de départ sont celles de la dernière répartition calculée. Vous pouvez en retirer ou en ajouter : la répartition des communes est recalculée aussitôt (au plus juste trajet, sessions fixées).</p>
+    <div class="ligne">
+      <label>Ajouter une session à <input type="text" id="nouveau-pivot" list="liste-communes" placeholder="nom ou code de commune" size="28"></label>
+      <datalist id="liste-communes"></datalist>
+      <label>pour les communes <select id="nouveau-type"><option value="PC">PC</option><option value="TPC">TPC</option></select></label>
+      <button id="ajouter">Ajouter</button>
+    </div>
+    <div id="bilan"></div>
+    <div id="carte" role="img" aria-label="Carte des communes et de leur lieu de formation"></div>
+    <h3>Sessions</h3>
+    <div class="tableau" id="sessions"></div>
+  </section>
+
+  <section id="etape-envoi" hidden>
+    <h2><span class="num">4</span>Envoyer pour le calcul définitif</h2>
+    <p class="aide">Le calcul définitif (optimisation complète) est lancé ensuite par le référent technique, qui reçoit votre demande par e-mail.</p>
+    <ol class="etapes">
+      <li>Téléchargez le fichier contrôlé : <button class="second" id="telecharger-communes">communes (.csv)</button> <button class="second" id="telecharger-repartition">répartition provisoire (.xlsx)</button></li>
+      <li>Ouvrez la demande sur GitHub (compte gratuit nécessaire) : <button id="ouvrir-ticket">Ouvrir la demande</button></li>
+      <li>Dans la demande, glissez le fichier des communes dans le champ prévu, puis cliquez <b>Create</b>.</li>
+    </ol>
+    <label style="margin-top:12px">Remarque pour le référent (facultatif) <textarea id="remarque"></textarea></label>
+  </section>
+</main>
+<footer>Temps de trajet : IGN Géoplateforme (cache du projet) ; communes nouvelles : estimation à vol d'oiseau en attendant le calcul définitif. Population et coordonnées : geo.api.gouv.fr.</footer>
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="moteur.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

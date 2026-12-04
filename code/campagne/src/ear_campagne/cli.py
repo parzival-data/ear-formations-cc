@@ -1,0 +1,136 @@
+"""Commande ``ear`` : controle du fichier des communes (etape 2).
+
+Exemples ::
+
+    ear controler communes_ear2028.ods --annee 2028
+    ear controler communes_ear2028.ods --annee 2028 --hors-ligne
+    ear campagne 2028 communes_ear2028.ods
+    ear referentiel --depuis-ods donnees/brutes/cities_geocoded.ods
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from datetime import date
+from pathlib import Path
+
+from ear_campagne.campagne import Parametres, controler_et_enrichir, lancer_campagne
+from ear_campagne.communes import Anomalie
+from ear_campagne.libelles import LIBELLES, VALEURS_PAR_DEFAUT
+from ear_campagne.referentiel import (
+    Referentiel,
+    ecrire_communes_enrichies,
+    importer_communes_geocodees,
+)
+
+
+def racine_depot(depart: Path | None = None) -> Path:
+    """Dossier du depot (celui qui contient ``AGENTS.md``), sinon le dossier courant."""
+
+    courant = (depart or Path.cwd()).resolve()
+    for dossier in (courant, *courant.parents):
+        if (dossier / "AGENTS.md").exists():
+            return dossier
+    return courant
+
+
+def chemin_referentiel_defaut() -> Path:
+    return racine_depot() / "campagnes" / "referentiel" / "communes_geo.csv"
+
+
+def _afficher(titre: str, anomalies: list[Anomalie]) -> None:
+    if anomalies:
+        print(f"\n{titre} ({len(anomalies)}) :")
+        for anomalie in anomalies:
+            print(f"  - {anomalie}")
+
+
+def commande_controler(args: argparse.Namespace) -> int:
+    fichier = Path(args.fichier)
+    bilan = controler_et_enrichir(fichier, args.annee, Path(args.referentiel), hors_ligne=args.hors_ligne)
+    erreurs = bilan.erreurs
+    alertes = [a for a in bilan.anomalies if not a.bloquante]
+    print(f"Fichier : {fichier.name} (campagne {args.annee})")
+    print(f"Communes acceptées : {len(bilan.communes)}")
+    if bilan.communes:
+        pc = sum(1 for c in bilan.communes if c.categorie == "PC")
+        depuis_api = sum(1 for c in bilan.communes if c.source_population == "geo.api.gouv.fr")
+        print(f"  dont PC : {pc}, TPC : {len(bilan.communes) - pc}")
+        print(f"  population prise sur geo.api.gouv.fr : {depuis_api} commune(s)")
+    _afficher("Erreurs à corriger", erreurs)
+    _afficher("Alertes", alertes)
+    if erreurs:
+        print("\nRésultat : fichier refusé.")
+        return 1
+    if args.sortie:
+        sortie = Path(args.sortie) / "communes_enrichies.csv"
+        ecrire_communes_enrichies(sortie, bilan.communes)
+        print(f"\nÉcrit : {sortie}")
+    print("\nRésultat : fichier accepté.")
+    return 0
+
+
+def commande_campagne(args: argparse.Namespace) -> int:
+    parametres = Parametres(T=args.trajet_max, Q=args.max_cc, L=args.min_cc, f=args.sessions_pc,
+                            k=args.sessions_tpc, remarque=args.remarque or "")
+    return lancer_campagne(
+        Path(args.fichier), args.annee, parametres, racine_depot(),
+        hors_ligne=args.hors_ligne, sans_optimisation=args.sans_optimisation,
+        temps_limite=args.temps, campagnes=Path(args.dossier) if args.dossier else None,
+    )
+
+
+def commande_referentiel(args: argparse.Namespace) -> int:
+    import pandas as pd
+
+    tableau = pd.read_excel(args.depuis_ods, engine="odf", dtype=str, keep_default_na=False)
+    infos = importer_communes_geocodees(tableau.to_dict("records"), args.date or date.today().isoformat())
+    referentiel = Referentiel.charger(Path(args.referentiel))
+    n = referentiel.ajouter(infos)
+    referentiel.enregistrer(Path(args.referentiel))
+    print(f"{n} commune(s) importée(s) ; référentiel : {len(referentiel)} commune(s) dans {args.referentiel}")
+    return 0
+
+
+def construire_parseur() -> argparse.ArgumentParser:
+    parseur = argparse.ArgumentParser(prog="ear", description="Campagnes annuelles EAR.")
+    sous = parseur.add_subparsers(dest="commande", required=True)
+
+    controler = sous.add_parser("controler", help="Contrôler et enrichir le fichier des communes.")
+    controler.add_argument("fichier", help="communes_earAAAA.ods, .xlsx ou .csv")
+    controler.add_argument("--annee", type=int, required=True, help="Année de l'EAR, ex. 2028")
+    controler.add_argument("--referentiel", default=str(chemin_referentiel_defaut()))
+    controler.add_argument("--hors-ligne", action="store_true", help="Ne pas appeler geo.api.gouv.fr.")
+    controler.add_argument("--sortie", help="Dossier où écrire communes_enrichies.csv.")
+    controler.set_defaults(fonction=commande_controler)
+
+    campagne = sous.add_parser("campagne", help="Lancer une campagne complète (contrôle, trajets, CP-SAT).")
+    campagne.add_argument("annee", type=int, help="Année de l'EAR, ex. 2028")
+    campagne.add_argument("fichier", help="communes_earAAAA.ods, .xlsx ou .csv")
+    for option, cle in (("--trajet-max", "T"), ("--max-cc", "Q"), ("--min-cc", "L"),
+                        ("--sessions-pc", "f"), ("--sessions-tpc", "k")):
+        campagne.add_argument(option, type=int, default=VALEURS_PAR_DEFAUT[cle],
+                              help=f"{LIBELLES[cle]} (défaut {VALEURS_PAR_DEFAUT[cle]})")
+    campagne.add_argument("--remarque", help=LIBELLES["remarque"])
+    campagne.add_argument("--temps", type=int, help="Limite du CP-SAT en secondes (défaut : 1200).")
+    campagne.add_argument("--hors-ligne", action="store_true", help="Ni geo.api.gouv.fr ni IGN : cache seul.")
+    campagne.add_argument("--sans-optimisation", action="store_true", help="Prépare tout sans lancer le CP-SAT.")
+    campagne.add_argument("--dossier", help="Dossier des campagnes (défaut : campagnes/ du dépôt).")
+    campagne.set_defaults(fonction=commande_campagne)
+
+    referentiel = sous.add_parser("referentiel", help="Importer des communes géocodées dans le référentiel.")
+    referentiel.add_argument("--depuis-ods", required=True, help="Ex. donnees/brutes/cities_geocoded.ods")
+    referentiel.add_argument("--referentiel", default=str(chemin_referentiel_defaut()))
+    referentiel.add_argument("--date", help="Date de mise à jour à inscrire (AAAA-MM-JJ).")
+    referentiel.set_defaults(fonction=commande_referentiel)
+    return parseur
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = construire_parseur().parse_args(argv)
+    return args.fonction(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,35 @@
+# Architecture
+
+```
+fichier des communes ──► contrôle + enrichissement ──► temps de trajet ──► optimisation ──► résultats
+ (équipe métier)         code/campagne (ear)           code/temps-trajet    code/optimiseur    campagnes/earAAAA/
+        │                       ▲
+        └── page web (web/) ────┘  même contrôle en JavaScript, réaffectation rapide à sessions fixées
+```
+
+## Paquets Python
+
+| Paquet | Rôle | Point d'entrée |
+|---|---|---|
+| `code/campagne` (`ear_campagne`) | Lecture du fichier (csv/ods/xlsx), contrôles ligne par ligne, référentiel des communes (geo.api.gouv.fr, coordonnées de la mairie sinon du centre), orchestration d'une campagne annuelle | `ear controler`, `ear campagne` |
+| `code/temps-trajet` (`travel_times`) | Temps de trajet voiture IGN Géoplateforme, appels parallèles sous limite de débit, cache CSV commun à toutes les années | `travel-times` |
+| `code/optimiseur` (`cc_formation_optimizer`) | Modèle CP-SAT (OR-Tools), assouplissement hiérarchique, validation indépendante, exports (classeur, carte), réaffectation par flot de coût minimal | `cc-formation-optimizer` |
+
+Le cœur de `ear_campagne` (`communes.py`, `referentiel.py`) n'utilise que la bibliothèque standard.
+
+## Page web (`web/`)
+
+Statique, sans serveur : GitHub Pages la publie depuis `web/` (`.github/workflows/pages.yml`).
+
+- `moteur.js` : contrôle du fichier (mêmes règles et messages que `ear_campagne`), modèle (CC par commune, coûts d'éligibilité, temps admissibles), **flot de coût minimal** (plus courts chemins successifs) et réaffectation à sessions fixées, réparation des communes à 2 CC comprise. Il reproduit la commande `reassign` de l'optimiseur : même objectif au point près sur la campagne 2027 (2 368 540).
+- `app.js` : interface (dépôt du fichier, règles, sessions, carte Leaflet, export SheetJS, ouverture du ticket GitHub prérempli).
+- `donnees/` : référentiel des communes, temps de trajet du cache (paires à 120 min au plus), règles du modèle, sessions de départ ; produit par `outils/web/construire_donnees.py`.
+- `vendor/` : SheetJS et Leaflet copiés localement (aucun CDN).
+
+## Transmission
+
+La page ouvre un ticket prérempli (`.github/ISSUE_TEMPLATE/nouvelle-campagne.yml`) ; l'utilisateur y joint le fichier. GitHub notifie le référent par e-mail, qui lance `ear campagne` sur son ordinateur (CP-SAT : environ 20 minutes, 8 cœurs).
+
+## Modèle
+
+Voir [modele/probleme.md](modele/probleme.md) et les notes voisines : ensembles et paramètres, variables et objectif, contraintes, assouplissements, validation, limites.

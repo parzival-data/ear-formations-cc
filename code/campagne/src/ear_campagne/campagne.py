@@ -1,0 +1,368 @@
+"""Orchestration d'une campagne annuelle : ``ear campagne AAAA`` (etape 3).
+
+Enchaine, sur l'ordinateur du referent technique : controle et enrichissement
+du fichier, temps de trajet (cache commun, puis IGN pour les paires
+manquantes), preparation des CSV de l'optimiseur (diagonales comprises),
+CP-SAT avec assouplissements, rangement dans ``campagnes/earAAAA/``.
+
+Seule cette etape importe les paquets ``travel_times`` et
+``cc_formation_optimizer`` (et PyYAML) : le controle reste en bibliotheque
+standard.
+"""
+
+from __future__ import annotations
+
+import csv
+import math
+import shutil
+import subprocess
+import sys
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+
+from ear_campagne.communes import Anomalie, controler_fichier, verifier_nom_fichier
+from ear_campagne.libelles import LIBELLES, VALEURS_PAR_DEFAUT
+from ear_campagne.referentiel import (
+    CommuneEnrichie,
+    Referentiel,
+    completer_depuis_geo_api,
+    ecrire_communes_enrichies,
+    enrichir,
+)
+
+COLONNES_COMMUNES_OPTIMISEUR = [
+    "code_commune",
+    "nom_commune",
+    "categorie",
+    "territoire_EAR",
+    "population",
+    "logements",
+    "latitude",
+    "longitude",
+]
+COLONNES_TRAJETS_OPTIMISEUR = ["code_commune_origine", "code_commune_pivot", "temps_minutes"]
+
+
+@dataclass
+class Parametres:
+    """Valeurs du formulaire (D-026). ``B`` vaut toujours ``f + k``."""
+
+    T: int = VALEURS_PAR_DEFAUT["T"]
+    Q: int = VALEURS_PAR_DEFAUT["Q"]
+    L: int = VALEURS_PAR_DEFAUT["L"]
+    f: int = VALEURS_PAR_DEFAUT["f"]
+    k: int = VALEURS_PAR_DEFAUT["k"]
+    remarque: str = ""
+
+    @property
+    def B(self) -> int:
+        return self.f + self.k
+
+    def controler(self) -> list[Anomalie]:
+        anomalies = []
+        for cle in ("T", "Q", "L", "f", "k"):
+            if getattr(self, cle) <= 0:
+                anomalies.append(Anomalie(f"{LIBELLES[cle]} : nombre positif attendu"))
+        if self.L > self.Q:
+            anomalies.append(Anomalie(f"{LIBELLES['L']} supérieur au {LIBELLES['Q'].lower()}"))
+        return anomalies
+
+
+@dataclass
+class BilanControle:
+    nom_attendu: str
+    communes: list[CommuneEnrichie] = field(default_factory=list)
+    anomalies: list[Anomalie] = field(default_factory=list)
+
+    @property
+    def erreurs(self) -> list[Anomalie]:
+        return [a for a in self.anomalies if a.bloquante]
+
+
+def controler_et_enrichir(
+    fichier: Path, annee: int, chemin_referentiel: Path, *, hors_ligne: bool
+) -> BilanControle:
+    """Etape 2 complete : nom du fichier, controles, geo.api.gouv.fr, enrichissement."""
+
+    nom_attendu, alerte_nom = verifier_nom_fichier(fichier.name, annee)
+    bilan = BilanControle(nom_attendu)
+    if alerte_nom:
+        bilan.anomalies.append(alerte_nom)
+    controle = controler_fichier(fichier)
+    bilan.anomalies.extend(controle.anomalies)
+    if not controle.valide:
+        return bilan
+    referentiel = Referentiel.charger(chemin_referentiel)
+    if not hors_ligne:
+        avant = len(referentiel)
+        bilan.anomalies.extend(
+            completer_depuis_geo_api(referentiel, [c.code_commune for c in controle.communes])
+        )
+        if len(referentiel) > avant:
+            referentiel.enregistrer(chemin_referentiel)
+    bilan.communes, anomalies = enrichir(controle.communes, referentiel)
+    bilan.anomalies.extend(anomalies)
+    return bilan
+
+
+def dossier_campagne(campagnes: Path, annee: int) -> Path:
+    """``campagnes/earAAAA``, ou ``earAAAA/essai-NN`` si l'annee a deja tourne (D-025)."""
+
+    base = campagnes / f"ear{annee}"
+    if not (base / "entree").exists():
+        return base
+    n = 2
+    while (base / f"essai-{n:02d}").exists():
+        n += 1
+    return base / f"essai-{n:02d}"
+
+
+def trajets_depuis_cache(
+    communes: list[CommuneEnrichie], racine: Path, T: int, *, hors_ligne: bool
+) -> tuple[list[tuple[str, str, int]], dict[str, int], list[Anomalie]]:
+    """Paires orientees a T minutes au plus, diagonales a 0 comprises.
+
+    Le cache commun (``campagnes/trajets/cache_trajets.csv``) est complete par
+    l'IGN pour les candidats absents ou perimes, sauf hors ligne : on s'arrete
+    alors avec le nombre de trajets manquants. Les minutes sont arrondies au
+    superieur, comme dans ``prepare-data``.
+    """
+
+    from travel_times.config import load_settings
+    from travel_times.models import CityRecord
+    from travel_times.pipeline import compute_shared_routes
+    from travel_times.shared_cache import SharedRouteCache
+
+    settings = load_settings(racine / "code" / "temps-trajet" / "config" / "settings.yml")
+    if not hors_ligne:
+        settings.runtime.mode = "ign"
+        settings.runtime.allow_network = True
+    villes = [
+        CityRecord(
+            insee_code=c.code_commune,
+            name=c.nom_commune,
+            commune_type=c.categorie,
+            lat=c.latitude,
+            lon=c.longitude,
+            population=c.population,
+            geocode_status="ok",
+        )
+        for c in communes
+    ]
+    rapport = compute_shared_routes(villes, settings, dry_run=hors_ligne)
+    if hors_ligne and rapport["missing_or_expired"]:
+        return [], rapport, [
+            Anomalie(
+                f"{rapport['missing_or_expired']} trajet(s) absent(s) du cache : relancer sans"
+                " --hors-ligne pour les calculer avec l'IGN"
+            )
+        ]
+    if rapport.get("failed"):
+        return [], rapport, [Anomalie(f"{rapport['failed']} trajet(s) IGN en échec : relancer plus tard")]
+
+    codes = {c.code_commune for c in communes}
+    maintenant = datetime.now(UTC)
+    paires: list[tuple[str, str, int]] = [(c, c, 0) for c in sorted(codes)]
+    cache = settings.shared_cache
+    with SharedRouteCache(cache.path, cache.seed_sqlite_path, max_age_years=cache.max_age_years) as journal:
+        for (origine, destination), trajet in journal.rows.items():
+            if origine == destination or origine not in codes or destination not in codes:
+                continue
+            if not trajet.fresh(maintenant, journal.max_age_years):
+                continue
+            minutes = math.ceil(trajet.minutes)
+            if minutes <= T:
+                paires.append((origine, destination, minutes))
+    paires.sort()
+    return paires, rapport, []
+
+
+def _ecrire_csv(chemin: Path, colonnes: list[str], lignes: list[list[object]]) -> None:
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    with chemin.open("w", encoding="utf-8", newline="") as fichier:
+        writer = csv.writer(fichier, lineterminator="\n")
+        writer.writerow(colonnes)
+        writer.writerows(lignes)
+
+
+def ecrire_entrees_optimiseur(
+    calcul: Path, communes: list[CommuneEnrichie], paires: list[tuple[str, str, int]]
+) -> tuple[Path, Path]:
+    chemin_communes = calcul / "communes_clean.csv"
+    chemin_trajets = calcul / "trajets_utilises.csv"
+    _ecrire_csv(
+        chemin_communes,
+        COLONNES_COMMUNES_OPTIMISEUR,
+        [
+            [c.code_commune, c.nom_commune, c.categorie, c.territoire_EAR, c.population,
+             "" if c.logements is None else c.logements, c.latitude, c.longitude]
+            for c in communes
+        ],
+    )
+    _ecrire_csv(chemin_trajets, COLONNES_TRAJETS_OPTIMISEUR, [list(p) for p in paires])
+    return chemin_communes, chemin_trajets
+
+
+def ecrire_config(
+    racine: Path, calcul: Path, parametres: Parametres, chemin_communes: Path,
+    chemin_trajets: Path, temps_limite: int | None,
+) -> Path:
+    """Copie la configuration de reference avec les valeurs de la campagne (chemins absolus)."""
+
+    import yaml
+
+    source = racine / "code" / "optimiseur" / "config" / "config_ear2027.yaml"
+    config = yaml.safe_load(source.read_text(encoding="utf-8"))
+    config["metadata"]["name"] = f"campagne_{calcul.name}"
+    config["inputs"]["communes_path"] = str(chemin_communes.resolve())
+    config["inputs"]["travel_times_path"] = str(chemin_trajets.resolve())
+    config["inputs"]["compatibility_path"] = None
+    config["parameters"]["T"] = parametres.T
+    config["parameters"]["Q"] = parametres.Q
+    config["parameters"]["L"] = parametres.L
+    config["parameters"]["formation_budgets"] = {"B": parametres.B, "f": parametres.f, "k": parametres.k}
+    if temps_limite is not None:
+        config["solver"]["time_limit_seconds"] = temps_limite
+    config["exports"]["output_dir"] = str((calcul / "optimiseur").resolve())
+    chemin = calcul / "config_utilisee.yaml"
+    chemin.write_text(yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8")
+    return chemin
+
+
+def ecrire_parametres(chemin: Path, annee: int, parametres: Parametres, fichier: str) -> None:
+    lignes = [f"# {LIBELLES['annee']}", f"annee: {annee}", f"fichier: {fichier}"]
+    for cle in ("T", "Q", "L", "f", "k", "B"):
+        lignes.append(f"# {LIBELLES[cle]}")
+        lignes.append(f"{cle}: {getattr(parametres, cle)}")
+    remarque = parametres.remarque.replace('"', "'")
+    lignes += [f"# {LIBELLES['remarque']}", f'remarque: "{remarque}"']
+    chemin.write_text("\n".join(lignes) + "\n", encoding="utf-8")
+
+
+def optimiser(racine: Path, config: Path, calcul: Path) -> int:
+    """CP-SAT avec assouplissements (``solve-relaxed --export --map``)."""
+
+    commande = [sys.executable, "-m", "cc_formation_optimizer", "solve-relaxed", "--config", str(config),
+                "--export", "--map", "--output-dir", str((calcul / "optimiseur").resolve())]
+    with (calcul / "optimiseur.log").open("w", encoding="utf-8") as log:
+        return subprocess.call(commande, cwd=racine / "code" / "optimiseur", stdout=log, stderr=subprocess.STDOUT)
+
+
+def ranger_resultats(calcul: Path, resultats: Path, annee: int) -> list[str]:
+    """Copie classeur, carte et rapport sous des noms metier ; renvoie les absents."""
+
+    sortie = calcul / "optimiseur"
+    correspondance = {
+        sortie / "solutions" / "solution_formations.xlsx": f"repartition_ear{annee}.xlsx",
+        sortie / "maps" / "solution_map.html": f"carte_ear{annee}.html",
+        sortie / "reports" / "rapport_solution.md": f"rapport_ear{annee}.md",
+    }
+    resultats.mkdir(parents=True, exist_ok=True)
+    absents = []
+    for source, nom in correspondance.items():
+        if source.exists():
+            shutil.copy2(source, resultats / nom)
+        else:
+            absents.append(nom)
+    return absents
+
+
+def ecrire_journal(dossier: Path, lignes: list[str]) -> None:
+    chemin = dossier / "journal.md"
+    chemin.parent.mkdir(parents=True, exist_ok=True)
+    with chemin.open("a", encoding="utf-8") as fichier:
+        fichier.write("\n".join(lignes) + "\n\n")
+
+
+def _relatif(chemin: Path, racine: Path) -> str:
+    try:
+        return str(chemin.resolve().relative_to(racine.resolve()))
+    except ValueError:
+        return str(chemin)
+
+
+def _version_code(racine: Path) -> str:
+    try:
+        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=racine, text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        return "inconnue"
+
+
+def lancer_campagne(
+    fichier: Path,
+    annee: int,
+    parametres: Parametres,
+    racine: Path,
+    *,
+    hors_ligne: bool = False,
+    sans_optimisation: bool = False,
+    temps_limite: int | None = None,
+    campagnes: Path | None = None,
+    afficher=print,
+) -> int:
+    """Lance une campagne complete ; renvoie 0 si tout s'est bien passe."""
+
+    debut = time.monotonic()
+    dossier = dossier_campagne(campagnes or racine / "campagnes", annee)
+    entree, calcul = dossier / "entree", dossier / "calcul"
+    journal = [f"## {datetime.now().strftime('%d/%m/%Y %H:%M')} — campagne {annee}",
+               f"- Dossier : `{_relatif(dossier, racine)}`", f"- Version du code : {_version_code(racine)}"]
+
+    def arreter(motif: str, anomalies: list[Anomalie]) -> int:
+        afficher(f"\n{motif}")
+        for anomalie in anomalies:
+            afficher(f"  - {anomalie}")
+        journal.append(f"- Statut : **arrêt** ({motif})")
+        journal.extend(f"  - {a}" for a in anomalies)
+        ecrire_journal(dossier, journal)
+        return 1
+
+    erreurs_parametres = parametres.controler()
+    if erreurs_parametres:
+        return arreter("Paramètres refusés.", erreurs_parametres)
+
+    afficher(f"Campagne {annee} → {dossier}")
+    bilan = controler_et_enrichir(
+        fichier, annee, racine / "campagnes" / "referentiel" / "communes_geo.csv", hors_ligne=hors_ligne
+    )
+    entree.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(fichier, entree / bilan.nom_attendu)
+    ecrire_parametres(entree / "parametres.yaml", annee, parametres, bilan.nom_attendu)
+    for alerte in (a for a in bilan.anomalies if not a.bloquante):
+        afficher(f"  alerte : {alerte}")
+    if bilan.erreurs:
+        return arreter("Fichier des communes refusé, lignes à corriger :", bilan.erreurs)
+    ecrire_communes_enrichies(calcul / "communes_enrichies.csv", bilan.communes)
+    pc = sum(c.categorie == "PC" for c in bilan.communes)
+    afficher(f"1/3 Fichier accepté : {len(bilan.communes)} communes ({pc} PC, {len(bilan.communes) - pc} TPC)")
+    journal.append(f"- Communes : {len(bilan.communes)} ({pc} PC, {len(bilan.communes) - pc} TPC)")
+
+    paires, rapport, anomalies = trajets_depuis_cache(bilan.communes, racine, parametres.T, hors_ligne=hors_ligne)
+    if anomalies:
+        return arreter("Temps de trajet incomplets.", anomalies)
+    afficher(f"2/3 Trajets : {len(paires)} paires à {parametres.T} min au plus "
+             f"({rapport['cached']} candidats en cache, {rapport.get('computed', 0)} calculés)")
+    journal.append(f"- Trajets : {len(paires)} paires utilisées, {rapport.get('computed', 0)} calculés à l'IGN")
+    chemin_communes, chemin_trajets = ecrire_entrees_optimiseur(calcul, bilan.communes, paires)
+    config = ecrire_config(racine, calcul, parametres, chemin_communes, chemin_trajets, temps_limite)
+
+    if sans_optimisation:
+        afficher("3/3 Optimisation non lancée (--sans-optimisation).")
+        journal.append("- Statut : préparé, optimisation non lancée")
+        ecrire_journal(dossier, journal)
+        return 0
+
+    afficher("3/3 Optimisation CP-SAT en cours (journal : calcul/optimiseur.log)…")
+    code_retour = optimiser(racine, config, calcul)
+    absents = ranger_resultats(calcul, dossier / "resultats", annee)
+    duree = round((time.monotonic() - debut) / 60, 1)
+    journal.append(f"- Durée : {duree} min")
+    if code_retour != 0 or absents:
+        return arreter("Optimisation sans résultat complet (voir calcul/optimiseur.log).",
+                       [Anomalie(f"fichier absent : {nom}") for nom in absents])
+    journal.append("- Statut : **terminé**")
+    ecrire_journal(dossier, journal)
+    afficher(f"Terminé en {duree} min. Résultats : {dossier / 'resultats'}")
+    return 0
