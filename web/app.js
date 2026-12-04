@@ -52,7 +52,7 @@
 
   function initialiserAnnee() {
     const actuelle = new Date().getFullYear();
-    for (let a = 2025; a <= actuelle + 3; a++) {
+    for (let a = 2025; a <= Math.max(2035, actuelle + 3); a++) {
       const option = new Option(String(a), String(a), false, a === actuelle + 1);
       $("annee").add(option);
     }
