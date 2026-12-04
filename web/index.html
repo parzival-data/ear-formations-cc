@@ -60,7 +60,16 @@
   td button { padding: 2px 10px; font-size: .85rem; }
   #carte { height: 460px; border-radius: 8px; margin-top: 12px; }
   .pastille { display: inline-block; width: .8em; height: .8em; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
-  .etapes { margin: 8px 0 0; padding-left: 1.2em; }
+  .etapes { margin: 8px 0 0; padding-left: 1.4em; }
+  .etapes li { margin: 0 0 14px; padding-left: 4px; }
+  .etapes li p { margin: 4px 0 8px; color: var(--doux); font-size: .92rem; }
+  .gros { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0 4px; }
+  .gros button { font-size: 1.02rem; padding: 12px 20px; font-weight: 600; }
+  details { margin-top: 16px; border-top: 1px solid var(--bord); padding-top: 12px; }
+  summary { cursor: pointer; color: var(--accent); font-weight: 600; }
+  details .params { margin-top: 12px; }
+  .attente { padding: 10px 12px; border-radius: 6px; background: var(--fond); color: var(--doux); }
+  input[type=email] { padding: 8px 10px; border: 1px solid var(--bord); border-radius: 6px; background: var(--fond); color: var(--texte); width: min(100%, 26em); }
   footer { max-width: 1100px; margin: 0 auto; padding: 8px 16px 32px; color: var(--doux); font-size: .85rem; }
   @media (max-width: 600px) { h1 { font-size: 1.3rem; } section { padding: 14px; } }
 </style>
@@ -68,15 +77,15 @@
 <body>
 <header>
   <h1>Formations des coordonnateurs communaux (EAR)</h1>
-  <p>Déposez la liste des communes de la campagne, ajustez les sessions, puis envoyez le tout pour le calcul définitif.</p>
+  <p>Déposez la liste des communes : la page propose aussitôt les lieux de formation. Téléchargez le tableau et la carte, puis envoyez-moi le fichier pour le calcul définitif.</p>
 </header>
 <main>
   <section id="etape-fichier">
-    <h2><span class="num">1</span>Fichier des communes</h2>
+    <h2><span class="num">1</span>Déposer la liste des communes</h2>
     <div class="ligne">
       <label>Année de l'EAR <select id="annee"></select></label>
     </div>
-    <p class="aide">« Essai » sert à tester la page : la demande est marquée comme essai et rien n'est gardé dans l'historique des campagnes.</p>
+    <p class="aide">« Essai » sert à tester la page : rien n'est gardé dans l'historique des campagnes.</p>
     <p class="aide">Un tableur (.ods, .xlsx ou .csv) avec trois colonnes obligatoires : <b>Code commune</b>, <b>Catégorie</b> (PC ou TPC) et <b>Territoire EAR</b>. La colonne <b>Population</b> est facultative. Le fichier reste sur votre ordinateur.</p>
     <div class="depot" id="depot" tabindex="0" role="button" aria-label="Choisir le fichier des communes">
       <strong>Choisir un fichier</strong> ou le glisser ici
@@ -85,41 +94,62 @@
     <div id="resultat-controle"></div>
   </section>
 
-  <section id="etape-parametres" hidden>
-    <h2><span class="num">2</span>Règles de la répartition</h2>
-    <div class="params" id="params"></div>
-  </section>
-
   <section id="etape-sessions" hidden>
-    <h2><span class="num">3</span>Sessions et répartition</h2>
-    <p class="aide">Les sessions de départ sont celles de la dernière répartition calculée. Vous pouvez en retirer ou en ajouter : la répartition des communes est recalculée aussitôt (au plus juste trajet, sessions fixées).</p>
-    <div class="ligne">
-      <label>Ajouter une session à <input type="text" id="nouveau-pivot" list="liste-communes" placeholder="nom ou code de commune" size="28"></label>
-      <datalist id="liste-communes"></datalist>
-      <label>pour les communes <select id="nouveau-type"><option value="PC">PC</option><option value="TPC">TPC</option></select></label>
-      <button id="ajouter">Ajouter</button>
-    </div>
+    <h2><span class="num">2</span>Répartition proposée</h2>
+    <p class="aide">La page a choisi les lieux de formation et rattaché chaque commune au plus proche possible. C'est une répartition rapide : le calcul définitif l'améliorera.</p>
     <div id="bilan"></div>
+    <div class="gros">
+      <button id="telecharger-repartition">Télécharger le tableau Excel</button>
+      <button id="telecharger-carte">Télécharger la carte (image)</button>
+    </div>
     <div id="carte" role="img" aria-label="Carte des communes et de leur lieu de formation"></div>
-    <h3>Sessions</h3>
+    <h3>Lieux de formation</h3>
     <div class="tableau" id="sessions"></div>
+    <details>
+      <summary>Modifier les lieux de formation (facultatif)</summary>
+      <p class="aide">Retirez une session avec le bouton « Retirer » du tableau, ou ajoutez-en une ci-dessous : les communes sont aussitôt réparties à nouveau.</p>
+      <div class="ligne">
+        <label>Ajouter une session à <input type="text" id="nouveau-pivot" list="liste-communes" placeholder="nom ou code de commune" size="28"></label>
+        <datalist id="liste-communes"></datalist>
+        <label>pour les communes <select id="nouveau-type"><option value="PC">PC</option><option value="TPC">TPC</option></select></label>
+        <button id="ajouter">Ajouter</button>
+        <button class="second" id="reproposer">Revenir à la proposition automatique</button>
+      </div>
+    </details>
+    <details>
+      <summary>Modifier les règles (facultatif)</summary>
+      <p class="aide">Valeurs habituelles déjà remplies. Une modification relance la proposition.</p>
+      <div class="params" id="params"></div>
+    </details>
   </section>
 
   <section id="etape-envoi" hidden>
-    <h2><span class="num">4</span>Envoyer pour le calcul définitif</h2>
-    <p class="aide">Le calcul définitif (optimisation complète) est lancé ensuite par le référent technique, qui reçoit votre demande par e-mail.</p>
+    <h2><span class="num">3</span>M'envoyer le fichier pour le calcul définitif</h2>
+    <p class="aide">Tout se fait par e-mail, sans compte ni site à découvrir.</p>
     <ol class="etapes">
-      <li>Téléchargez le fichier contrôlé : <button class="second" id="telecharger-communes">communes (.csv)</button> <button class="second" id="telecharger-repartition">répartition provisoire (.xlsx)</button></li>
-      <li>Ouvrez la demande sur GitHub (compte gratuit nécessaire) : <button id="ouvrir-ticket">Ouvrir la demande</button></li>
-      <li>Dans la demande, glissez le fichier des communes dans le champ prévu, puis cliquez <b>Create</b>.</li>
+      <li><b>Téléchargez les deux fichiers à joindre.</b>
+        <p>Ils arrivent dans votre dossier « Téléchargements ».</p>
+        <button id="telecharger-envoi">Télécharger les fichiers à joindre</button>
+        <span id="noms-fichiers" class="aide"></span></li>
+      <li><b>Ajoutez une remarque si besoin</b> (facultatif).
+        <textarea id="remarque" aria-label="Remarque"></textarea></li>
+      <li><b>Préparez l'e-mail.</b>
+        <p>Écrivez l'adresse du destinataire, puis cliquez sur le bouton : votre messagerie s'ouvre avec l'adresse, l'objet et le texte déjà remplis.</p>
+        <div class="ligne">
+          <label>Adresse e-mail du destinataire <input type="email" id="destinataire" autocomplete="email" placeholder="prenom.nom@exemple.fr"></label>
+          <button id="ecrire-mail">Préparer l'e-mail</button>
+        </div>
+        <p id="adresse-secours"></p></li>
+      <li><b>Joignez les deux fichiers et envoyez.</b>
+        <p>Dans l'e-mail, cliquez sur le trombone (« Joindre »), ouvrez le dossier « Téléchargements », choisissez les deux fichiers, puis cliquez sur « Envoyer ».</p>
+        <p>Si le bouton « Préparer l'e-mail » ne fait rien : écrivez vous-même un e-mail à cette adresse et joignez-y les deux fichiers. Aucun texte particulier n'est nécessaire.</p></li>
     </ol>
-    <label style="margin-top:12px">Remarque pour le référent (facultatif) <textarea id="remarque"></textarea></label>
   </section>
 </main>
 <footer>Temps de trajet : IGN Géoplateforme (cache du projet) ; communes nouvelles : estimation à vol d'oiseau en attendant le calcul définitif. Population et coordonnées : geo.api.gouv.fr.</footer>
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/leaflet/leaflet.js"></script>
-<script src="moteur.js?v=20261204b"></script>
-<script src="app.js?v=20261204b"></script>
+<script src="moteur.js?v=20261204e"></script>
+<script src="app.js?v=20261204e"></script>
 </body>
 </html>

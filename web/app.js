@@ -1,28 +1,20 @@
-/* Interface de la page : lecture du fichier, sessions, carte, envoi. Règles dans moteur.js. */
+/* Interface de la page : lecture du fichier, proposition des sessions, carte, envoi. Règles dans moteur.js. */
 (function () {
   "use strict";
   const M = window.Moteur;
   const $ = (id) => document.getElementById(id);
 
-  // Dépôt GitHub qui reçoit les demandes : déduit de l'adresse GitHub Pages
-  // (https://PROPRIETAIRE.github.io/DEPOT/), sinon valeur ci-dessous.
-  const DEPOT_PAR_DEFAUT = "";
-  const MODELE_TICKET = "nouvelle-campagne.yml";
+  // Aucune adresse dans le code : la personne écrit celle du destinataire
+  // (retenue dans ce navigateur pour la fois suivante).
+  const CLE_DESTINATAIRE = "ear-destinataire";
   const COULEURS = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22"];
 
   const etat = {
-    referentiel: new Map(), trajets: null, regles: null, sessionsDepart: [],
+    referentiel: new Map(), trajets: null, regles: null,
     nomFichier: "", annee: null, communes: [], params: {}, sessions: [], modele: null, resultat: null, compteur: 0,
   };
   let carte = null;
   let calque = null;
-
-  function depotGithub() {
-    const hote = location.hostname.match(/^([^.]+)\.github\.io$/);
-    const segment = location.pathname.split("/").filter(Boolean)[0];
-    if (hote && segment) return `${hote[1]}/${segment}`;
-    return DEPOT_PAR_DEFAUT;
-  }
 
   function echapper(texte) {
     return String(texte).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -38,13 +30,10 @@
       if (!r.ok) throw new Error(`donnees/${nom} : ${r.status}`);
       return r.json();
     });
-    const [communes, trajets, regles, depart] = await Promise.all(
-      ["communes.json", "trajets.json", "regles.json", "sessions_depart.json"].map(lire),
-    );
+    const [communes, trajets, regles] = await Promise.all(["communes.json", "trajets.json", "regles.json"].map(lire));
     for (const c of communes) etat.referentiel.set(c.code, c);
     etat.trajets = M.indexerTrajets(communes.map((c) => c.code), trajets.paires);
     etat.regles = regles;
-    etat.sessionsDepart = depart.sessions;
     etat.params = { ...regles.defauts };
   }
 
@@ -126,7 +115,7 @@
   async function traiterFichier(fichier) {
     const zone = $("resultat-controle");
     zone.innerHTML = messages([["ok", `Lecture de ${fichier.name}…`]]);
-    ["etape-parametres", "etape-sessions", "etape-envoi"].forEach((id) => ($(id).hidden = true));
+    ["etape-sessions", "etape-envoi"].forEach((id) => ($(id).hidden = true));
     const annee = $("annee").value === M.ESSAI ? M.ESSAI : Number($("annee").value);
     let anomalies = [];
     let communes = [];
@@ -159,13 +148,13 @@
     zone.innerHTML = messages([["ok", `Fichier accepté : ${communes.length} communes (${pc} PC, ${communes.length - pc} TPC).` +
       (api ? ` Population prise sur geo.api.gouv.fr pour ${api} commune(s).` : "")]].concat(liste));
     Object.assign(etat, { communes, annee, nomFichier: attendu });
-    etat.sessions = etat.sessionsDepart.filter((s) => communes.some((c) => c.code === s.pivot)).map((s) => ({ ...s }));
     remplirListeCommunes();
-    ["etape-parametres", "etape-sessions", "etape-envoi"].forEach((id) => ($(id).hidden = false));
-    recalculer(true);
+    $("noms-fichiers").textContent = `(${nomCommunesCsv()} et ${nomRepartition()})`;
+    ["etape-sessions", "etape-envoi"].forEach((id) => ($(id).hidden = false));
+    proposer();
   }
 
-  // ------------------------------------------------------------ étape 2
+  // ------------------------------------------------------------ règles
 
   function initialiserParametres() {
     $("params").innerHTML = Object.entries(M.LIBELLES).map(([cle, libelle]) =>
@@ -175,12 +164,32 @@
         const valeur = parseInt(e.target.value, 10);
         if (!(valeur > 0)) { e.target.value = etat.params[cle]; return; }
         etat.params[cle] = valeur;
-        recalculer(cle === "T");
+        proposer();
       });
     }
   }
 
-  // ------------------------------------------------------------ étape 3
+  // ------------------------------------------------------------ étape 2
+
+  /** Choix automatique des lieux de formation (liste nouvelle, sans répartition antérieure). */
+  function proposer() {
+    $("bilan").innerHTML = `<p class="attente">Calcul de la répartition en cours (quelques secondes)…</p>`;
+    $("sessions").innerHTML = "";
+    if (calque) calque.remove();
+    // Laisse le navigateur afficher le message avant le calcul.
+    setTimeout(() => {
+      try {
+        etat.modele = M.construireModele(etat.communes, etat.trajets, etat.regles, etat.params);
+        const proposition = M.proposerSessions(etat.modele);
+        etat.sessions = proposition.sessions.map((s) => ({ ...s }));
+        etat.resultat = proposition.resultat;
+        afficherResultat();
+      } catch (e) {
+        etat.resultat = null;
+        $("bilan").innerHTML = messages([["erreur", `Répartition impossible : ${e.message}`]]);
+      }
+    }, 30);
+  }
 
   function remplirListeCommunes() {
     $("liste-communes").innerHTML = etat.communes
@@ -307,14 +316,28 @@
     carte.fitBounds(L.latLngBounds(etat.communes.map((c) => [c.lat, c.lon])), { padding: [20, 20] });
   }
 
-  // ------------------------------------------------------------ étape 4
+  // ------------------------------------------------------- téléchargements
 
   function telecharger(nom, contenu, type) {
     const lien = document.createElement("a");
-    lien.href = URL.createObjectURL(new Blob([contenu], { type }));
+    lien.href = URL.createObjectURL(contenu instanceof Blob ? contenu : new Blob([contenu], { type }));
     lien.download = nom;
+    document.body.appendChild(lien);
     lien.click();
+    lien.remove();
     setTimeout(() => URL.revokeObjectURL(lien.href), 1000);
+  }
+
+  function etiquette() {
+    return etat.annee === M.ESSAI ? "essai" : `ear${etat.annee}`;
+  }
+
+  function nomCommunesCsv() {
+    return etat.nomFichier.replace(/\.[^.]+$/, ".csv");
+  }
+
+  function nomRepartition() {
+    return `repartition_provisoire_${etiquette()}.xlsx`;
   }
 
   function communesCsv() {
@@ -334,37 +357,136 @@
         Coordonnateurs: modele.q.get(c.code), "Lieu de formation": pivot ? pivot.nom : "", "Code du lieu": pivot ? pivot.code : "",
         "Session pour": s ? s.type : "", "Trajet (min)": s ? modele.tau.get(`${c.code}|${s.pivot}`) : "" };
     });
-    const sessions = resultat.sessions.map((s) => ({ "Lieu de formation": modele.parCode.get(s.pivot).nom, "Code du lieu": s.pivot,
-      "Session pour": s.type, Coordonnateurs: resultat.charge.get(s.id) }));
+    const sessions = resultat.sessions.map((s) => {
+      const pivot = modele.parCode.get(s.pivot);
+      const membres = etat.communes.filter((c) => resultat.affectation.get(c.code) === s.id);
+      return { "Lieu de formation": pivot.nom, "Code du lieu": s.pivot, "Territoire": pivot.territoire, "Session pour": s.type,
+        Coordonnateurs: resultat.charge.get(s.id), "Communes rattachées": membres.length,
+        "Trajet max (min)": Math.max(...membres.map((c) => modele.tau.get(`${c.code}|${s.pivot}`))) };
+    });
     const classeur = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(classeur, XLSX.utils.json_to_sheet(sessions), "Sessions");
+    XLSX.utils.book_append_sheet(classeur, XLSX.utils.json_to_sheet(sessions), "Lieux de formation");
     XLSX.utils.book_append_sheet(classeur, XLSX.utils.json_to_sheet(communes), "Communes");
-    XLSX.writeFile(classeur, `repartition_provisoire_${etiquette()}.xlsx`);
+    XLSX.writeFile(classeur, nomRepartition());
   }
 
-  function etiquette() {
-    return etat.annee === M.ESSAI ? "essai" : `ear${etat.annee}`;
+  /** Carte en image : dessinée ici (les fonds de carte en ligne ne peuvent pas être exportés). */
+  function dessinerCarte() {
+    const { resultat, modele } = etat;
+    const largeur = 1800, hauteur = 1400, marge = 70, legende = 120;
+    const toile = document.createElement("canvas");
+    toile.width = largeur;
+    toile.height = hauteur;
+    const g = toile.getContext("2d");
+    g.fillStyle = "#ffffff";
+    g.fillRect(0, 0, largeur, hauteur);
+    const lats = etat.communes.map((c) => c.lat), lons = etat.communes.map((c) => c.lon);
+    const latMin = Math.min(...lats), latMax = Math.max(...lats), lonMin = Math.min(...lons), lonMax = Math.max(...lons);
+    const kx = Math.cos(((latMin + latMax) / 2) * Math.PI / 180);
+    const echelle = Math.min((largeur - 2 * marge) / ((lonMax - lonMin) * kx || 1), (hauteur - 2 * marge - legende) / ((latMax - latMin) || 1));
+    const x0 = (largeur - (lonMax - lonMin) * kx * echelle) / 2;
+    const y0 = legende + (hauteur - legende - (latMax - latMin) * echelle) / 2;
+    const point = (c) => [x0 + (c.lon - lonMin) * kx * echelle, y0 + (latMax - c.lat) * echelle];
+    const indice = new Map(resultat.sessions.map((s, i) => [s.id, i]));
+    // Traits commune → lieu de formation, puis communes, puis lieux.
+    g.lineWidth = 1.5;
+    for (const c of etat.communes) {
+      const sid = resultat.affectation.get(c.code);
+      if (sid == null) continue;
+      const [x, y] = point(c);
+      const [px, py] = point(modele.parCode.get(resultat.sessions[indice.get(sid)].pivot));
+      g.strokeStyle = couleur(indice.get(sid)) + "99";
+      g.beginPath(); g.moveTo(x, y); g.lineTo(px, py); g.stroke();
+    }
+    for (const c of etat.communes) {
+      const sid = resultat.affectation.get(c.code);
+      const [x, y] = point(c);
+      g.fillStyle = sid == null ? "#000000" : couleur(indice.get(sid));
+      g.beginPath(); g.arc(x, y, 5, 0, 2 * Math.PI); g.fill();
+    }
+    const vus = new Set();
+    g.font = "bold 17px system-ui, sans-serif";
+    g.textBaseline = "middle";
+    g.lineJoin = "round";
+    resultat.sessions.forEach((s, i) => {
+      const [x, y] = point(modele.parCode.get(s.pivot));
+      g.fillStyle = couleur(i);
+      g.strokeStyle = "#111111";
+      g.lineWidth = 3;
+      g.beginPath(); g.arc(x, y, 11, 0, 2 * Math.PI); g.fill(); g.stroke();
+      if (vus.has(s.pivot)) return;
+      vus.add(s.pivot);
+      const n = resultat.sessions.filter((t) => t.pivot === s.pivot).length;
+      const texte = modele.parCode.get(s.pivot).nom + (n > 1 ? ` (${n} sessions)` : "");
+      g.lineWidth = 5; g.strokeStyle = "#ffffff"; g.strokeText(texte, x + 15, y);
+      g.fillStyle = "#111111"; g.fillText(texte, x + 15, y);
+    });
+    const st = statistiques();
+    g.fillStyle = "#111111";
+    g.textBaseline = "alphabetic";
+    g.font = "bold 34px system-ui, sans-serif";
+    g.fillText(`Formations des coordonnateurs EAR ${etat.annee === M.ESSAI ? "(essai)" : etat.annee} : répartition provisoire`, marge, 56);
+    g.font = "22px system-ui, sans-serif";
+    g.fillStyle = "#444444";
+    g.fillText(`${resultat.sessions.length} sessions, ${st.cc} coordonnateurs, trajet moyen ${st.moyen.toFixed(1)} min, le plus long ${st.max} min.` +
+      " Gros points : lieux de formation ; petits points : communes, de la couleur de leur lieu.", marge, 94);
+    g.font = "16px system-ui, sans-serif";
+    g.fillText(`Calcul rapide du ${new Date().toLocaleDateString("fr-FR")}, avant le calcul définitif. Coordonnées : geo.api.gouv.fr.`, marge, hauteur - 24);
+    return toile;
   }
 
-  function ouvrirTicket() {
-    const depot = depotGithub();
-    if (!depot) { alert("Adresse du dépôt GitHub inconnue : à renseigner dans app.js (DEPOT_PAR_DEFAUT)."); return; }
+  function telechargerCarte() {
+    dessinerCarte().toBlob((image) => telecharger(`carte_repartition_provisoire_${etiquette()}.png`, image), "image/png");
+  }
+
+  // ------------------------------------------------------------ étape 3
+
+  function lireMemoire(cle) {
+    try { return localStorage.getItem(cle) || ""; } catch (e) { return ""; }
+  }
+
+  function ecrireMemoire(cle, valeur) {
+    try { localStorage.setItem(cle, valeur); } catch (e) { /* navigateur sans stockage : sans effet */ }
+  }
+
+  function telechargerEnvoi() {
+    telecharger(nomCommunesCsv(), communesCsv(), "text/csv;charset=utf-8");
+    // Deux téléchargements d'un coup : le second un peu après, sinon certains navigateurs l'ignorent.
+    setTimeout(telechargerRepartition, 600);
+  }
+
+  function ecrireMail() {
+    const champ = $("destinataire");
+    const adresse = champ.value.trim();
+    if (!adresse || !champ.checkValidity()) {
+      champ.setCustomValidity(adresse ? "" : "Écrivez l'adresse e-mail du destinataire.");
+      champ.reportValidity();
+      champ.setCustomValidity("");
+      return;
+    }
+    ecrireMemoire(CLE_DESTINATAIRE, adresse);
     const s = statistiques();
     const p = etat.params;
-    const bilan = [
-      `Fichier : ${etat.nomFichier.replace(/\.[^.]+$/, ".csv")} (${etat.communes.length} communes)`,
-      `Répartition provisoire : ${etat.resultat.sessions.length} sessions, trajet moyen ${s.moyen.toFixed(1)} min, max ${s.max} min, ${s.nonAffectees.length} commune(s) sans session`,
-    ].join("\n");
-    const champs = {
-      template: MODELE_TICKET,
-      title: etat.annee === M.ESSAI ? "Essai (sans historique) : ne pas conserver" : `Campagne EAR ${etat.annee}`,
-      labels: etat.annee === M.ESSAI ? "essai" : "campagne",
-      annee: String(etat.annee), trajet_max: p.T, max_cc: p.Q, min_cc: p.L, sessions_pc: p.f, sessions_tpc: p.k,
-      sessions: etat.resultat.sessions.map((x) => `${x.pivot}:${x.type}`).join(" "),
-      bilan, remarque: $("remarque").value,
-    };
-    const url = `https://github.com/${depot}/issues/new?` + new URLSearchParams(champs).toString();
-    window.open(url, "_blank", "noopener");
+    const essai = etat.annee === M.ESSAI;
+    const objet = essai ? "Formations EAR : essai (ne pas conserver)" : `Formations EAR ${etat.annee} : fichier des communes`;
+    const corps = [
+      "Bonjour,",
+      "",
+      `Voici le fichier des communes pour ${essai ? "un essai (sans historique)" : `l'EAR ${etat.annee}`}, à passer au calcul définitif.`,
+      "Pièces jointes :",
+      `- ${nomCommunesCsv()} (${etat.communes.length} communes)`,
+      `- ${nomRepartition()} (répartition provisoire)`,
+      "",
+      `Règles : trajet max ${p.T} min, ${p.L} à ${p.Q} coordonnateurs par session, ${p.f} sessions PC et ${p.k} sessions TPC au plus.`,
+      `Répartition provisoire : ${etat.resultat.sessions.length} sessions, trajet moyen ${s.moyen.toFixed(1)} min, max ${s.max} min, ${s.nonAffectees.length} commune(s) sans session.`,
+      `Sessions : ${etat.resultat.sessions.map((x) => `${x.pivot}:${x.type}`).join(" ")}`,
+    ];
+    const remarque = $("remarque").value.trim();
+    if (remarque) corps.push("", "Remarque :", remarque);
+    corps.push("", "Merci !");
+    const url = `mailto:${adresse}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(corps.join("\n"))}`;
+    location.href = url;
+    $("adresse-secours").innerHTML = `<span class="aide">Votre messagerie devrait s'ouvrir. Sinon, écrivez vous-même l'e-mail en joignant les deux fichiers.</span>`;
   }
 
   // ------------------------------------------------------------ démarrage
@@ -383,10 +505,12 @@
     });
     entree.addEventListener("change", () => { if (entree.files[0]) traiterFichier(entree.files[0]); entree.value = ""; });
     $("ajouter").addEventListener("click", ajouterSession);
-    $("telecharger-communes").addEventListener("click", () =>
-      telecharger(etat.nomFichier.replace(/\.[^.]+$/, ".csv"), communesCsv(), "text/csv;charset=utf-8"));
+    $("reproposer").addEventListener("click", proposer);
     $("telecharger-repartition").addEventListener("click", telechargerRepartition);
-    $("ouvrir-ticket").addEventListener("click", ouvrirTicket);
+    $("telecharger-carte").addEventListener("click", telechargerCarte);
+    $("telecharger-envoi").addEventListener("click", telechargerEnvoi);
+    $("ecrire-mail").addEventListener("click", ecrireMail);
+    $("destinataire").value = lireMemoire(CLE_DESTINATAIRE);
   }
 
   initialiserAnnee();

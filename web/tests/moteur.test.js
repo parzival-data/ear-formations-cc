@@ -76,6 +76,21 @@ test("réaffectation : flot optimal, PC jamais en session TPC, commune à 2 CC e
   assert.equal(r.deficits.size, 0);
 });
 
+test("proposition automatique : toutes les communes rattachées, règles respectées", () => {
+  const paires = [0, 1, 10, 1, 0, 10, 2, 0, 20, 2, 1, 5, 3, 1, 15, 3, 2, 5];
+  const modele = petitModele(paires, { T: 60, Q: 3, L: 1, f: 5, k: 5 });
+  const { sessions, resultat } = M.proposerSessions(modele);
+  assert.ok([...resultat.affectation.values()].every((s) => s !== null));
+  assert.ok([...resultat.charge.values()].every((cc) => cc <= 3));
+  const parId = new Map(sessions.map((s) => [s.id, s]));
+  for (const [code, sid] of resultat.affectation) {
+    if (modele.parCode.get(code).categorie === "PC") assert.equal(parId.get(sid).type, "PC");
+  }
+  // Même optimum que la réaffectation du test précédent : A (PC) pour A et B, C (TPC) pour C et D.
+  assert.equal(resultat.objectif.total, 51500);
+  assert.equal(resultat.alertes.length, 0);
+});
+
 test("commune nouvelle hors du cache : temps estimé à vol d'oiseau", () => {
   const modele = petitModele([0, 1, 10], { T: 60, Q: 14, L: 1, f: 5, k: 5 });
   // C et D ne sont pas dans le cache : estimation ; A et B sont connues : A->B réel.
