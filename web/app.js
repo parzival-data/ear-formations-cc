@@ -237,7 +237,7 @@
       const q = modele.q.get(c.code);
       const t = modele.tau.get(`${c.code}|${parId.get(sid).pivot}`);
       cc += q; minutes += q * t; max = Math.max(max, t);
-      if (!etat.trajets.connues.has(c.code) || !etat.trajets.connues.has(parId.get(sid).pivot)) estimes += 1;
+      if (modele.estimes.has(`${c.code}|${parId.get(sid).pivot}`)) estimes += 1;
     }
     return { cc, moyen: cc ? minutes / cc : 0, max, nonAffectees, estimes };
   }
@@ -261,7 +261,7 @@
     for (const [id, manque] of resultat.deficits) liste.push(["alerte", `Session à ${nomPivot(id)} : ${manque} coordonnateur(s) de moins que le minimum (${params.L}).`]);
     for (const id of resultat.sessionsVides) liste.push(["alerte", `Session ${nomPivot(id)} restée vide : elle est retirée.`]);
     for (const a of resultat.alertes) liste.push(["alerte", a]);
-    if (s.estimes) liste.push(["alerte", `${s.estimes} trajet(s) estimé(s) à vol d'oiseau (communes nouvelles) : le calcul définitif utilisera l'IGN.`]);
+    if (s.estimes) liste.push(["alerte", `${s.estimes} trajet(s) estimé(s) à partir de la distance (absents du cache) : le calcul définitif utilisera l'IGN.`]);
     html += messages(liste);
     $("bilan").innerHTML = html;
     afficherSessions();

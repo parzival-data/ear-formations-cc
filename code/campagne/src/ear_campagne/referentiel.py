@@ -185,10 +185,22 @@ def completer_depuis_geo_api(
     ``tout_rafraichir`` est vrai. Renvoie les anomalies de reseau.
     """
 
-    jour = jour or date.today().isoformat()
     codes = list(codes)
     cibles = codes if tout_rafraichir else [c for c in codes if c not in referentiel]
     departements = sorted({departement_du_code(c) for c in cibles})
+    return completer_departements(referentiel, departements, telecharger=telecharger, jour=jour)
+
+
+def completer_departements(
+    referentiel: Referentiel,
+    departements: Iterable[str],
+    *,
+    telecharger: Telecharger = telecharger_json,
+    jour: str | None = None,
+) -> list[Anomalie]:
+    """Ajoute au referentiel toutes les communes des departements donnes."""
+
+    jour = jour or date.today().isoformat()
     anomalies: list[Anomalie] = []
     for departement in departements:
         url = f"{URL_GEO_API}/departements/{departement}/communes?" + urlencode(

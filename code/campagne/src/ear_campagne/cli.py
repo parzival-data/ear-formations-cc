@@ -7,6 +7,8 @@ Exemples ::
     ear campagne 2028 communes_ear2028.ods
     ear campagne essai communes.csv        # essai : campagnes/essais/, hors historique
     ear referentiel --depuis-ods donnees/brutes/cities_geocoded.ods
+    ear trajets-region --compter             # compte ce qui reste a calculer
+    ear trajets-region --max-paires 150000   # une nuit environ (5 requetes/s)
 """
 
 from __future__ import annotations
@@ -105,6 +107,15 @@ def commande_referentiel(args: argparse.Namespace) -> int:
     return 0
 
 
+def commande_trajets_region(args: argparse.Namespace) -> int:
+    from ear_campagne.region import DEPARTEMENTS_ARA, precalculer
+
+    departements = tuple(d.strip() for d in args.departements.split(",")) if args.departements else DEPARTEMENTS_ARA
+    precalculer(racine_depot(), departements, rayon_km=args.rayon_km, pop_min_lieu=args.pop_min_lieu,
+                max_paires=args.max_paires, hors_ligne=args.hors_ligne, compter=args.compter)
+    return 0
+
+
 def construire_parseur() -> argparse.ArgumentParser:
     parseur = argparse.ArgumentParser(prog="ear", description="Campagnes annuelles EAR.")
     sous = parseur.add_subparsers(dest="commande", required=True)
@@ -137,6 +148,20 @@ def construire_parseur() -> argparse.ArgumentParser:
     referentiel.add_argument("--referentiel", default=str(chemin_referentiel_defaut()))
     referentiel.add_argument("--date", help="Date de mise à jour à inscrire (AAAA-MM-JJ).")
     referentiel.set_defaults(fonction=commande_referentiel)
+
+    region = sous.add_parser("trajets-region",
+                             help="Précalculer les trajets IGN d'une région (reprise automatique).")
+    region.add_argument("--departements", help="Ex. 01,38,69 (défaut : Auvergne-Rhône-Alpes)")
+    region.add_argument("--rayon-km", type=float, default=50.0,
+                        help="Distance à vol d'oiseau maximale commune -> lieu (défaut 50)")
+    region.add_argument("--pop-min-lieu", type=int, default=500,
+                        help="Population minimale d'un lieu de formation possible (défaut 500)")
+    region.add_argument("--max-paires", type=int, help="Nombre maximal de trajets à calculer cette fois-ci")
+    region.add_argument("--compter", action="store_true",
+                        help="Compléter le référentiel et compter les trajets à calculer, sans appeler l'IGN")
+    region.add_argument("--hors-ligne", action="store_true",
+                        help="Compter avec le référentiel actuel (ni geo.api.gouv.fr ni IGN)")
+    region.set_defaults(fonction=commande_trajets_region)
     return parseur
 
 

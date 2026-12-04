@@ -217,7 +217,13 @@ class SharedCacheSettings(BaseModel):
 
     path: Path = Path("../../campagnes/trajets/cache_trajets.csv")
     seed_sqlite_path: Path = Path("../../donnees/cache/travel_times.sqlite")
+    # Précalcul régional (``ear trajets-region``) : un fichier par département
+    # d'origine, lu en plus du cache principal.
+    region_dir: Path = Path("../../campagnes/trajets/region")
     max_age_years: int = Field(default=5, ge=1)
+
+    def region_paths(self) -> list[Path]:
+        return sorted(self.region_dir.glob("cache_*.csv")) if self.region_dir.is_dir() else []
 
 
 class Settings(BaseModel):
@@ -373,6 +379,7 @@ def _resolve_path(path: Path, base_dir: Path) -> Path:
 def _resolve_paths(settings: Settings, base_dir: Path) -> None:
     settings.shared_cache.path = _resolve_path(settings.shared_cache.path, base_dir)
     settings.shared_cache.seed_sqlite_path = _resolve_path(settings.shared_cache.seed_sqlite_path, base_dir)
+    settings.shared_cache.region_dir = _resolve_path(settings.shared_cache.region_dir, base_dir)
     settings.input.default_ods_path = _resolve_path(settings.input.default_ods_path, base_dir)
     settings.input.communes_csv_path = _resolve_path(settings.input.communes_csv_path, base_dir)
     settings.database.sqlite_path = _resolve_path(settings.database.sqlite_path, base_dir)

@@ -43,18 +43,15 @@ def compute_shared_routes(
     Un seul client et son limiteur sont partagés par tous les workers. Chaque
     worker persiste son succès avant de rendre la main ; au plus max_workers
     requêtes de trajet sont engagées. L'entrée est déjà géocodée : aucun appel
-    à geo.api.gouv.fr, aucune orchestration annuelle dans cette étape.
+    à geo.api.gouv.fr, aucune orchestration annuelle dans cette étape. Les
+    trajets du précalcul régional (``shared_cache.region_dir``) sont réutilisés.
     """
-    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
     from datetime import UTC, datetime
 
     now = now or datetime.now(UTC)
     if now.tzinfo is None:
         raise ValueError("now doit inclure son fuseau horaire")
-    if (settings.ign.resource, settings.ign.profile, settings.ign.optimization,
-        settings.ign.distance_unit, settings.ign.time_unit) != (
-            "bdtopo-osrm", "car", "fastest", "meter", "second"):
-        raise ValueError("Le cache commun exige IGN bdtopo-osrm/car/fastest en metres et secondes")
+    check_shared_ign_settings(settings)
     by_id = {city.insee_code: city for city in cities}
     if len(by_id) != len(cities) or any(c.lat is None or c.lon is None for c in cities):
         raise ValueError("Communes dupliquees ou coordonnees absentes")
@@ -62,44 +59,78 @@ def compute_shared_routes(
                                    k_pc=settings.candidates.k_pc, k_tpc=settings.candidates.k_tpc)
     cache_settings = settings.shared_cache
     with SharedRouteCache(cache_settings.path, cache_settings.seed_sqlite_path,
-                          max_age_years=cache_settings.max_age_years) as cache:
+                          max_age_years=cache_settings.max_age_years,
+                          extra_paths=cache_settings.region_paths()) as cache:
         missing = [pair for pair in pairs if cache.get(pair.origin_insee, pair.destination_insee,
                                                       now=now) is None]
         report = {"candidates": len(pairs), "cached": len(pairs) - len(missing),
                   "missing_or_expired": len(missing), "computed": 0, "failed": 0}
         if dry_run or not missing:
             return report
-        if not settings.runtime.allow_network or settings.runtime.mode != "ign":
-            raise ValueError(f"{len(missing)} trajets manquants/perimes ; reseau non autorise")
-        selected = iter(missing[:settings.runtime.max_couples])
-        owned_client = client is None
-        client = client or IgnRouteClient(settings.ign)
+        computed, failed = compute_missing_routes(missing[:settings.runtime.max_couples], by_id,
+                                                  cache, settings, client=client)
+        report["computed"], report["failed"] = computed, failed
+        return report
 
-        def compute(pair):
-            result = client.route(by_id[pair.origin_insee], by_id[pair.destination_insee])
-            if (result.origin_insee, result.destination_insee) != (pair.origin_insee, pair.destination_insee):
-                raise ValueError("La reponse de trajet ne correspond pas a la paire demandee")
-            return cache.save(result, now=datetime.now(UTC))
 
-        try:
-            with ThreadPoolExecutor(max_workers=settings.ign.max_workers) as pool:
-                pending = set()
-                for _ in range(settings.ign.max_workers):
+def check_shared_ign_settings(settings: Settings) -> None:
+    if (settings.ign.resource, settings.ign.profile, settings.ign.optimization,
+        settings.ign.distance_unit, settings.ign.time_unit) != (
+            "bdtopo-osrm", "car", "fastest", "meter", "second"):
+        raise ValueError("Le cache commun exige IGN bdtopo-osrm/car/fastest en metres et secondes")
+
+
+def compute_missing_routes(
+    pairs,
+    by_id: dict[str, CityRecord],
+    cache: SharedRouteCache,
+    settings: Settings,
+    *,
+    client: RouteClient | None = None,
+    progress=None,
+) -> tuple[int, int]:
+    """Calcule les paires données avec l'IGN et les écrit dans ``cache`` (ouvert).
+
+    Renvoie (calculés, échoués). ``progress(calculés, échoués)`` est appelé
+    après chaque trajet, si fourni.
+    """
+    from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+    from datetime import UTC, datetime
+
+    if not settings.runtime.allow_network or settings.runtime.mode != "ign":
+        raise ValueError(f"{len(pairs)} trajets manquants/perimes ; reseau non autorise")
+    selected = iter(pairs)
+    owned_client = client is None
+    client = client or IgnRouteClient(settings.ign)
+    counts = {True: 0, False: 0}
+
+    def compute(pair):
+        result = client.route(by_id[pair.origin_insee], by_id[pair.destination_insee])
+        demande = (pair.origin_insee, pair.destination_insee)
+        if (result.origin_insee, result.destination_insee) != demande:
+            raise ValueError("La reponse de trajet ne correspond pas a la paire demandee")
+        return cache.save(result, now=datetime.now(UTC))
+
+    try:
+        with ThreadPoolExecutor(max_workers=settings.ign.max_workers) as pool:
+            pending = set()
+            for _ in range(settings.ign.max_workers):
+                pair = next(selected, None)
+                if pair is not None:
+                    pending.add(pool.submit(compute, pair))
+            while pending:
+                done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                for future in done:
+                    counts[bool(future.result())] += 1
+                    if progress:
+                        progress(counts[True], counts[False])
                     pair = next(selected, None)
                     if pair is not None:
                         pending.add(pool.submit(compute, pair))
-                while pending:
-                    done, pending = wait(pending, return_when=FIRST_COMPLETED)
-                    for future in done:
-                        success = future.result()
-                        report["computed" if success else "failed"] += 1
-                        pair = next(selected, None)
-                        if pair is not None:
-                            pending.add(pool.submit(compute, pair))
-        finally:
-            if owned_client:
-                client.close()
-        return report
+    finally:
+        if owned_client:
+            client.close()
+    return counts[True], counts[False]
 
 
 def init_project(settings: Settings) -> None:
