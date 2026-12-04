@@ -76,6 +76,7 @@
     <div class="ligne">
       <label>Année de l'EAR <select id="annee"></select></label>
     </div>
+    <p class="aide">« Essai » sert à tester la page : la demande est marquée comme essai et rien n'est gardé dans l'historique des campagnes.</p>
     <p class="aide">Un tableur (.ods, .xlsx ou .csv) avec trois colonnes obligatoires : <b>Code commune</b>, <b>Catégorie</b> (PC ou TPC) et <b>Territoire EAR</b>. La colonne <b>Population</b> est facultative. Le fichier reste sur votre ordinateur.</p>
     <div class="depot" id="depot" tabindex="0" role="button" aria-label="Choisir le fichier des communes">
       <strong>Choisir un fichier</strong> ou le glisser ici
@@ -118,7 +119,7 @@
 <footer>Temps de trajet : IGN Géoplateforme (cache du projet) ; communes nouvelles : estimation à vol d'oiseau en attendant le calcul définitif. Population et coordonnées : geo.api.gouv.fr.</footer>
 <script src="vendor/xlsx.full.min.js"></script>
 <script src="vendor/leaflet/leaflet.js"></script>
-<script src="moteur.js"></script>
-<script src="app.js"></script>
+<script src="moteur.js?v=20261204b"></script>
+<script src="app.js?v=20261204b"></script>
 </body>
 </html>

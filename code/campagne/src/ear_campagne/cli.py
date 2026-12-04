@@ -5,6 +5,7 @@ Exemples ::
     ear controler communes_ear2028.ods --annee 2028
     ear controler communes_ear2028.ods --annee 2028 --hors-ligne
     ear campagne 2028 communes_ear2028.ods
+    ear campagne essai communes.csv        # essai : campagnes/essais/, hors historique
     ear referentiel --depuis-ods donnees/brutes/cities_geocoded.ods
 """
 
@@ -16,13 +17,24 @@ from datetime import date
 from pathlib import Path
 
 from ear_campagne.campagne import Parametres, controler_et_enrichir, lancer_campagne
-from ear_campagne.communes import Anomalie
+from ear_campagne.communes import ESSAI, Anomalie
 from ear_campagne.libelles import LIBELLES, VALEURS_PAR_DEFAUT
 from ear_campagne.referentiel import (
     Referentiel,
     ecrire_communes_enrichies,
     importer_communes_geocodees,
 )
+
+
+def annee_ou_essai(texte: str) -> int | str:
+    """Une annee (``2028``) ou ``essai`` (sans historique)."""
+
+    if texte.strip().lower() in (ESSAI, "test"):
+        return ESSAI
+    try:
+        return int(texte)
+    except ValueError:
+        raise argparse.ArgumentTypeError("année (ex. 2028) ou « essai » attendu") from None
 
 
 def racine_depot(depart: Path | None = None) -> Path:
@@ -99,14 +111,15 @@ def construire_parseur() -> argparse.ArgumentParser:
 
     controler = sous.add_parser("controler", help="Contrôler et enrichir le fichier des communes.")
     controler.add_argument("fichier", help="communes_earAAAA.ods, .xlsx ou .csv")
-    controler.add_argument("--annee", type=int, required=True, help="Année de l'EAR, ex. 2028")
+    controler.add_argument("--annee", type=annee_ou_essai, required=True, help="Année de l'EAR (ex. 2028) ou essai")
     controler.add_argument("--referentiel", default=str(chemin_referentiel_defaut()))
     controler.add_argument("--hors-ligne", action="store_true", help="Ne pas appeler geo.api.gouv.fr.")
     controler.add_argument("--sortie", help="Dossier où écrire communes_enrichies.csv.")
     controler.set_defaults(fonction=commande_controler)
 
     campagne = sous.add_parser("campagne", help="Lancer une campagne complète (contrôle, trajets, CP-SAT).")
-    campagne.add_argument("annee", type=int, help="Année de l'EAR, ex. 2028")
+    campagne.add_argument("annee", type=annee_ou_essai,
+                          help="Année de l'EAR (ex. 2028), ou « essai » : rien n'est gardé dans l'historique")
     campagne.add_argument("fichier", help="communes_earAAAA.ods, .xlsx ou .csv")
     for option, cle in (("--trajet-max", "T"), ("--max-cc", "Q"), ("--min-cc", "L"),
                         ("--sessions-pc", "f"), ("--sessions-tpc", "k")):

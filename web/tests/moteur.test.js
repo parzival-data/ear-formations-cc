@@ -91,3 +91,7 @@ test("sessions trop nombreuses et pivot interdit signalés", () => {
   assert.ok(r.alertes.some((a) => a.startsWith("Trop de sessions PC")));
   assert.ok(r.alertes.some((a) => a.includes("trop petite")));
 });
+
+test("année Essai : aucun contrôle du nom de fichier", () => {
+  assert.deepEqual(M.verifierNomFichier("mes communes 2019.xlsx", M.ESSAI), { attendu: "communes_essai.xlsx", anomalie: null });
+});

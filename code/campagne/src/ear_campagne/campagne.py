@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from ear_campagne.communes import Anomalie, controler_fichier, verifier_nom_fichier
+from ear_campagne.communes import ESSAI, Anomalie, controler_fichier, verifier_nom_fichier
 from ear_campagne.libelles import LIBELLES, VALEURS_PAR_DEFAUT
 from ear_campagne.referentiel import (
     CommuneEnrichie,
@@ -82,7 +82,7 @@ class BilanControle:
 
 
 def controler_et_enrichir(
-    fichier: Path, annee: int, chemin_referentiel: Path, *, hors_ligne: bool
+    fichier: Path, annee: int | str, chemin_referentiel: Path, *, hors_ligne: bool
 ) -> BilanControle:
     """Etape 2 complete : nom du fichier, controles, geo.api.gouv.fr, enrichissement."""
 
@@ -107,9 +107,21 @@ def controler_et_enrichir(
     return bilan
 
 
-def dossier_campagne(campagnes: Path, annee: int) -> Path:
-    """``campagnes/earAAAA``, ou ``earAAAA/essai-NN`` si l'annee a deja tourne (D-025)."""
+def etiquette(annee: int | str | str) -> str:
+    """``ear2028`` pour une campagne, ``essai`` pour un essai."""
 
+    return ESSAI if annee == ESSAI else f"ear{annee}"
+
+
+def dossier_campagne(campagnes: Path, annee: int | str | str) -> Path:
+    """``campagnes/earAAAA``, ou ``earAAAA/essai-NN`` si l'annee a deja tourne (D-025).
+
+    Un essai va dans ``campagnes/essais/AAAAMMJJ-HHMMSS`` (ignore par Git) :
+    il ne compte pas dans l'historique des campagnes.
+    """
+
+    if annee == ESSAI:
+        return campagnes / "essais" / datetime.now().strftime("%Y%m%d-%H%M%S")
     base = campagnes / f"ear{annee}"
     if not (base / "entree").exists():
         return base
@@ -231,7 +243,7 @@ def ecrire_config(
     return chemin
 
 
-def ecrire_parametres(chemin: Path, annee: int, parametres: Parametres, fichier: str) -> None:
+def ecrire_parametres(chemin: Path, annee: int | str, parametres: Parametres, fichier: str) -> None:
     lignes = [f"# {LIBELLES['annee']}", f"annee: {annee}", f"fichier: {fichier}"]
     for cle in ("T", "Q", "L", "f", "k", "B"):
         lignes.append(f"# {LIBELLES[cle]}")
@@ -250,14 +262,14 @@ def optimiser(racine: Path, config: Path, calcul: Path) -> int:
         return subprocess.call(commande, cwd=racine / "code" / "optimiseur", stdout=log, stderr=subprocess.STDOUT)
 
 
-def ranger_resultats(calcul: Path, resultats: Path, annee: int) -> list[str]:
+def ranger_resultats(calcul: Path, resultats: Path, annee: int | str) -> list[str]:
     """Copie classeur, carte et rapport sous des noms metier ; renvoie les absents."""
 
     sortie = calcul / "optimiseur"
     correspondance = {
-        sortie / "solutions" / "solution_formations.xlsx": f"repartition_ear{annee}.xlsx",
-        sortie / "maps" / "solution_map.html": f"carte_ear{annee}.html",
-        sortie / "reports" / "rapport_solution.md": f"rapport_ear{annee}.md",
+        sortie / "solutions" / "solution_formations.xlsx": f"repartition_{etiquette(annee)}.xlsx",
+        sortie / "maps" / "solution_map.html": f"carte_{etiquette(annee)}.html",
+        sortie / "reports" / "rapport_solution.md": f"rapport_{etiquette(annee)}.md",
     }
     resultats.mkdir(parents=True, exist_ok=True)
     absents = []
@@ -292,7 +304,7 @@ def _version_code(racine: Path) -> str:
 
 def lancer_campagne(
     fichier: Path,
-    annee: int,
+    annee: int | str,
     parametres: Parametres,
     racine: Path,
     *,
@@ -307,7 +319,7 @@ def lancer_campagne(
     debut = time.monotonic()
     dossier = dossier_campagne(campagnes or racine / "campagnes", annee)
     entree, calcul = dossier / "entree", dossier / "calcul"
-    journal = [f"## {datetime.now().strftime('%d/%m/%Y %H:%M')} — campagne {annee}",
+    journal = [f"## {datetime.now().strftime('%d/%m/%Y %H:%M')} — {'essai (sans historique)' if annee == ESSAI else f'campagne {annee}'}",
                f"- Dossier : `{_relatif(dossier, racine)}`", f"- Version du code : {_version_code(racine)}"]
 
     def arreter(motif: str, anomalies: list[Anomalie]) -> int:
@@ -323,7 +335,7 @@ def lancer_campagne(
     if erreurs_parametres:
         return arreter("Paramètres refusés.", erreurs_parametres)
 
-    afficher(f"Campagne {annee} → {dossier}")
+    afficher(f"{'Essai' if annee == ESSAI else f'Campagne {annee}'} → {dossier}")
     bilan = controler_et_enrichir(
         fichier, annee, racine / "campagnes" / "referentiel" / "communes_geo.csv", hors_ligne=hors_ligne
     )
