@@ -23,7 +23,7 @@ Statique, sans serveur : GitHub Pages la publie depuis `web/` (`.github/workflow
 
 - `moteur.js` : contrôle du fichier (mêmes règles et messages que `ear_campagne`), modèle (CC par commune, coûts d'éligibilité, temps admissibles), **flot de coût minimal** (plus courts chemins successifs) et réaffectation à sessions fixées, réparation des communes à 2 CC comprise ; `proposerSessions` choisit les lieux de formation pour une liste nouvelle (couverture gloutonne, recentrage sur le meilleur lieu, fermeture des sessions de trop, chaque essai évalué par le flot ; quelques secondes). La réaffectation reproduit la commande `reassign` de l'optimiseur : même objectif au point près sur la campagne 2027 (2 368 540).
 - `app.js` : interface (dépôt du fichier, répartition proposée, carte Leaflet, export Excel avec SheetJS, carte en image PNG dessinée dans la page, envoi par e-mail).
-- `donnees/` : référentiel des communes, temps de trajet du cache (paires à 120 min au plus), règles du modèle ; produit par `outils/web/construire_donnees.py`.
+- `donnees/` : référentiel des communes, temps de trajet du cache (paires à 120 min au plus), règles du modèle et estimation des trajets inconnus (droite minutes = a + b × km calée sur le cache) ; produit par `outils/web/construire_donnees.py`.
 - `vendor/` : SheetJS et Leaflet copiés localement (aucun CDN).
 
 ## Transmission

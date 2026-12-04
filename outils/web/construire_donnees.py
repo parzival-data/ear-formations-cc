@@ -71,9 +71,30 @@ def regles() -> dict:
         "objective_weights": p["objective_weights"],
         "eligibility_costs": p["eligibility_costs"],
         "defauts": {"T": p["T"], "Q": p["Q"], "L": p["L"], **{k: p["formation_budgets"][k] for k in ("f", "k")}},
-        "vitesse_estimation_kmh": 55.0,
-        "facteur_detour_estimation": 1.25,
     }
+
+
+def distance_km(a: dict, b: dict) -> float:
+    la1, lo1, la2, lo2 = map(math.radians, (a["lat"], a["lon"], b["lat"], b["lon"]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 6371.0 * 2 * math.asin(math.sqrt(h))
+
+
+def estimation(liste: list[dict], plat: list[int]) -> dict:
+    """Droite minutes = a + b x km (moindres carrés) sur les temps IGN du cache.
+
+    Sert à la page pour les paires qui touchent une commune absente du cache.
+    """
+    xs, ys = [], []
+    for i in range(0, len(plat), 3):
+        xs.append(distance_km(liste[plat[i]], liste[plat[i + 1]]))
+        ys.append(plat[i + 2])
+    n = len(xs)
+    mx, my = sum(xs) / n, sum(ys) / n
+    b = sum((x - mx) * (y - my) for x, y in zip(xs, ys)) / sum((x - mx) ** 2 for x in xs)
+    a = my - b * mx
+    erreur = sum(abs(a + b * x - y) for x, y in zip(xs, ys)) / n
+    return {"minutes_fixes": round(a, 2), "minutes_par_km": round(b, 4), "paires": n, "erreur_moyenne_min": round(erreur, 1)}
 
 
 def main() -> None:
@@ -82,10 +103,11 @@ def main() -> None:
     args = parseur.parse_args()
     args.sortie.mkdir(parents=True, exist_ok=True)
     liste = communes()
+    temps = trajets([c["code"] for c in liste])
     fichiers = {
         "communes.json": liste,
-        "trajets.json": trajets([c["code"] for c in liste]),
-        "regles.json": regles(),
+        "trajets.json": temps,
+        "regles.json": {**regles(), "estimation": estimation(liste, temps["paires"])},
     }
     for nom, contenu in fichiers.items():
         (args.sortie / nom).write_text(json.dumps(contenu, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
