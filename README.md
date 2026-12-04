@@ -12,7 +12,7 @@ Chaque commune envoie 1 ou 2 coordonnateurs (2 au-delà de 5 000 habitants) en f
 
 | Dossier | Contenu |
 |---|---|
-| `web/` | Page web : contrôle du fichier des communes, réaffectation rapide dans le navigateur, carte, envoi de la demande |
+| `web/` | Page web : contrôle du fichier des communes, répartition rapide dans le navigateur, tableau Excel et carte, envoi par e-mail |
 | `code/campagne/` | Commande `ear` : contrôle et enrichissement du fichier, campagne complète |
 | `code/optimiseur/` | Modèle exact CP-SAT (OR-Tools) et réaffectation par flot |
 | `code/temps-trajet/` | Temps de trajet routiers (IGN Géoplateforme), cache commun |

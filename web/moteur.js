@@ -574,9 +574,204 @@
     return liste;
   }
 
+
+  // ------------------------------------------------- proposition de départ
+
+  /** Score d'une répartition : objectif du CP-SAT plus les pénalités du flot. */
+  function scoreRepartition(modele, r) {
+    let deficit = 0;
+    for (const v of r.deficits.values()) deficit += v;
+    let sans = 0;
+    for (const [code, sid] of r.affectation) if (sid === null) sans += modele.q.get(code);
+    const { f, k } = modele.params;
+    const nTPC = r.sessions.filter((s) => s.type === "TPC").length;
+    const exces = Math.max(0, r.sessions.length - nTPC - f) + Math.max(0, nTPC - k);
+    return r.objectif.total + PENALITE_DEFICIT * (deficit + exces) + PENALITE_NON_AFFECTE * sans;
+  }
+
+  /** Évaluation rapide (un seul flot, sans réparation des communes coupées). */
+  function evaluerRapide(modele, sessions) {
+    const codes = modele.communes.map((c) => c.code);
+    const r = resoudreFlot(modele, sessions, codes, new Map());
+    const w = modele.regles.objective_weights;
+    let score = r.coutTotal;
+    for (const s of sessions) score += w.w_e * (s.type === "TPC" ? modele.eTPC : modele.ePC).get(s.pivot);
+    const affectation = new Map();
+    const charge = new Map();
+    for (const code of codes) {
+      const parSession = r.flux.get(code);
+      let sid = null;
+      if (parSession) {
+        for (const [id, u] of parSession) {
+          charge.set(id, (charge.get(id) || 0) + u);
+          if (sid === null || u > parSession.get(sid)) sid = id;
+        }
+      }
+      affectation.set(code, sid);
+    }
+    return { score, affectation, charge, sessions: sessions.filter((s) => charge.get(s.id) > 0) };
+  }
+
+  /**
+   * Propose des sessions pour une liste nouvelle, sans répartition antérieure.
+   * Heuristique rapide (quelques secondes) : couverture gloutonne, recentrage
+   * de chaque session sur son meilleur lieu, ajout là où des communes restent
+   * seules, fermeture des sessions de trop. Le CP-SAT reste le calcul définitif.
+   */
+  function proposerSessions(modele) {
+    const { Q, f, k } = modele.params;
+    const w = modele.regles.objective_weights;
+    const infini = modele.regles.eligibility_costs.infinity;
+    const codes = modele.communes.map((c) => c.code);
+    const estTPC = (c) => modele.parCode.get(c).categorie === "TPC";
+    const eligibilite = (p, type) => (type === "TPC" ? modele.eTPC : modele.ePC).get(p);
+    // Communes à portée de chaque lieu, triées par trajet.
+    const voisins = new Map();
+    for (const p of codes) {
+      if (modele.eTPC.get(p) >= infini && modele.ePC.get(p) >= infini) continue;
+      const liste = [];
+      for (const c of codes) {
+        const t = modele.tau.get(c + "|" + p);
+        if (t !== undefined) liste.push([t, c]);
+      }
+      voisins.set(p, liste.sort((x, y) => x[0] - y[0]));
+    }
+    let compteur = 0;
+    const nouvelle = (pivot, type) => ({ id: `A${++compteur}_${pivot}`, pivot, type });
+    const nombre = (liste, type) => liste.filter((s) => s.type === type).length;
+    const compterPivots = (liste) => {
+      const n = new Map();
+      for (const s of liste) n.set(s.pivot, (n.get(s.pivot) || 0) + 1);
+      return n;
+    };
+    const types = (liste) => [["PC", nombre(liste, "PC") < f], ["TPC", nombre(liste, "TPC") < k]].filter(([, ok]) => ok).map(([t]) => t);
+
+    // Meilleure session à ouvrir pour rattacher des coordonnateurs encore seuls.
+    const meilleureOuverture = (seuls, liste) => {
+      const n = compterPivots(liste);
+      let meilleur = null;
+      for (const type of types(liste)) {
+        for (const [p, proches] of voisins) {
+          if ((n.get(p) || 0) >= modele.slots.get(p) || eligibilite(p, type) >= infini) continue;
+          let cc = 0;
+          let cout = 0;
+          for (const [t, c] of proches) {
+            const q = seuls.get(c);
+            if (!q || cc + q > Q || (type === "TPC" && !estTPC(c))) continue;
+            cc += q;
+            cout += q * t;
+            if (cc === Q) break;
+          }
+          if (!cc) continue;
+          const valeur = cc * 1e7 - (w.w_t * cout + w.w_e * eligibilite(p, type));
+          if (!meilleur || valeur > meilleur[0]) meilleur = [valeur, p, type];
+        }
+      }
+      return meilleur && nouvelle(meilleur[1], meilleur[2]);
+    };
+
+    // 1. Couverture gloutonne.
+    let sessions = [];
+    const seuls = new Map(codes.map((c) => [c, modele.q.get(c)]));
+    while (seuls.size) {
+      const s = meilleureOuverture(seuls, sessions);
+      if (!s) break;
+      sessions.push(s);
+      let cc = 0;
+      for (const [, c] of voisins.get(s.pivot)) {
+        const q = seuls.get(c);
+        if (!q || cc + q > Q || (s.type === "TPC" && !estTPC(c))) continue;
+        cc += q;
+        seuls.delete(c);
+        if (cc === Q) break;
+      }
+    }
+    if (!sessions.length) throw new Error("Aucune commune ne peut accueillir de session.");
+    let r = evaluerRapide(modele, sessions);
+    const essayer = (candidates) => {
+      if (!candidates.length) return false;
+      const r2 = evaluerRapide(modele, candidates);
+      if (r2.score < r.score) {
+        r = r2;
+        return true;
+      }
+      return false;
+    };
+
+    // 2. Recentrage : chaque session va au lieu qui minimise le trajet de ses membres.
+    const recentrer = () => {
+      for (let tour = 0; tour < 5; tour++) {
+        const n = compterPivots(r.sessions);
+        let change = false;
+        const deplacees = r.sessions.map((s) => {
+          const membres = codes.filter((c) => r.affectation.get(c) === s.id);
+          const cout = (p) => {
+            const e = eligibilite(p, s.type);
+            if (e >= infini) return Infinity;
+            let total = w.w_e * e;
+            for (const c of membres) {
+              const t = modele.tau.get(c + "|" + p);
+              if (t === undefined) return Infinity;
+              total += w.w_t * modele.q.get(c) * t;
+            }
+            return total;
+          };
+          let choix = s.pivot;
+          let meilleur = cout(s.pivot);
+          for (const [, p] of voisins.get(s.pivot) || []) {
+            if (p === choix || (n.get(p) || 0) >= modele.slots.get(p)) continue;
+            const v = cout(p);
+            if (v < meilleur) { meilleur = v; choix = p; }
+          }
+          if (choix === s.pivot) return s;
+          change = true;
+          n.set(s.pivot, n.get(s.pivot) - 1);
+          n.set(choix, (n.get(choix) || 0) + 1);
+          return nouvelle(choix, s.type);
+        });
+        if (!change || !essayer(deplacees)) break;
+      }
+    };
+    recentrer();
+
+    // 3. Ajout de sessions là où des coordonnateurs restent seuls.
+    for (let garde = 0; garde < 15; garde++) {
+      const restants = new Map(codes.filter((c) => r.affectation.get(c) === null).map((c) => [c, modele.q.get(c)]));
+      if (!restants.size) break;
+      const s = meilleureOuverture(restants, r.sessions);
+      if (!s || !essayer(r.sessions.concat([s]))) break;
+    }
+
+    // 4. Fermeture des sessions de trop, en commençant par les moins remplies.
+    const parCharge = r.sessions.filter((s) => r.charge.get(s.id) < Q).sort((a, b) => r.charge.get(a.id) - r.charge.get(b.id));
+    for (const s of parCharge) {
+      if (r.sessions.some((x) => x.id === s.id)) essayer(r.sessions.filter((x) => x.id !== s.id));
+    }
+    recentrer();
+
+    // 5. Sessions sans commune PC : en TPC (pas de surcoût de mixité), dans la limite de k.
+    const gains = r.sessions
+      .filter((s) => s.type === "PC" && codes.every((c) => r.affectation.get(c) !== s.id || estTPC(c)))
+      .map((s) => [r.charge.get(s.id) * w.w_m + w.w_e * (modele.ePC.get(s.pivot) - modele.eTPC.get(s.pivot)), s])
+      .sort((x, y) => y[0] - x[0]);
+    for (const [, s] of gains) {
+      if (nombre(r.sessions, "TPC") >= k) break;
+      essayer(r.sessions.map((x) => (x.id === s.id ? nouvelle(x.pivot, "TPC") : x)));
+    }
+    // 6. Réaffectation complète ; une session restée sous le minimum est fermée si c'est mieux.
+    let resultat = reaffecter(modele, r.sessions);
+    for (let garde = 0; garde < 3 && resultat.deficits.size; garde++) {
+      const id = resultat.deficits.keys().next().value;
+      const autre = reaffecter(modele, resultat.sessions.filter((x) => x.id !== id));
+      if (scoreRepartition(modele, autre) >= scoreRepartition(modele, resultat)) break;
+      resultat = autre;
+    }
+    return { sessions: resultat.sessions, resultat };
+  }
+
   return {
     LIBELLES, ESSAI, PENALITE_NON_AFFECTE, normaliserEntete, controlerTableau, verifierNomFichier, texteAnomalie,
     departementDuCode, infoGeoApi, enrichir, indexerTrajets, construireModele, coutArc, resoudreFlot, reaffecter,
-    calculerObjectif, distanceKm,
+    calculerObjectif, distanceKm, proposerSessions, scoreRepartition,
   };
 });
