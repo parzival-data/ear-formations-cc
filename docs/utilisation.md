@@ -49,7 +49,11 @@ Pour que la page ait de vrais temps IGN (et non des estimations) sur toute une r
 ear trajets-region --compter                 # complète les communes et compte (aucun appel IGN)
 ear trajets-region --max-paires 140000       # une séance (environ 8 h à 5 requêtes/s) ; relancer pour reprendre
 ear trajets-region --departements 14,27,50,61,76   # autre région
+ear trajets-region --recalculer 38185,69123         # route modifiée : refaire les trajets de ces communes
+ear trajets-region --avant 2027-01-01 --max-paires 140000   # rafraîchir les trajets calculés avant une date
 ```
+
+Pour une même paire, le calcul le plus récent l'emporte, quel que soit le fichier. Les trajets de plus de 5 ans sont recalculés d'office.
 
 Résultats dans `campagnes/trajets/region/cache_DD.csv` (un fichier par département), réutilisés par `ear campagne` et par la page après `python3 outils/web/construire_donnees.py`.
 

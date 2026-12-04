@@ -112,6 +112,8 @@ def precalculer(
     max_paires: int | None = None,
     hors_ligne: bool = False,
     compter: bool = False,
+    recalculer: tuple[str, ...] = (),
+    avant: str | None = None,
     telecharger: Telecharger = telecharger_json,
     client=None,
     afficher=print,
@@ -120,6 +122,10 @@ def precalculer(
 
     ``compter`` : complète le référentiel et compte, sans appeler l'IGN.
     ``hors_ligne`` : compte avec le référentiel tel quel, sans aucun appel.
+    ``recalculer`` : codes de communes dont tous les trajets (au départ ou à
+    l'arrivée) sont recalculés même s'ils sont en cache (route modifiée).
+    ``avant`` : date AAAA-MM-JJ ; recalcule aussi les trajets calculés avant.
+    Le calcul le plus récent l'emporte ensuite partout (``merge_latest``).
     """
 
     from datetime import UTC, datetime
@@ -127,7 +133,12 @@ def precalculer(
     from travel_times.config import load_settings
     from travel_times.models import CityRecord
     from travel_times.pipeline import check_shared_ign_settings, compute_missing_routes
-    from travel_times.shared_cache import SharedRouteCache, read_cache_rows
+    from travel_times.shared_cache import (
+        SharedRouteCache,
+        merge_latest,
+        parse_date,
+        read_cache_rows,
+    )
 
     chemin_ref = racine / "campagnes" / "referentiel" / "communes_geo.csv"
     referentiel = Referentiel.charger(chemin_ref)
@@ -149,11 +160,22 @@ def precalculer(
     connues: dict = {}
     for chemin in [settings.shared_cache.path, *settings.shared_cache.region_paths()]:
         if chemin.exists():
-            connues.update(read_cache_rows(chemin, tolerant=True))
-    manquantes = [
-        p for p in paires
-        if not ((r := connues.get((p.origin_insee, p.destination_insee))) and r.fresh(now, settings.shared_cache.max_age_years))
-    ]
+            merge_latest(connues, read_cache_rows(chemin, tolerant=True))
+    forcees = set(recalculer)
+    inconnues = forcees - {c.code_commune for c in communes}
+    if inconnues:
+        raise ValueError(f"Commune(s) hors des départements choisis : {', '.join(sorted(inconnues))}")
+    limite = datetime.fromisoformat(avant).replace(tzinfo=UTC) if avant else None
+
+    def a_calculer(p: Paire) -> bool:
+        if p.origin_insee in forcees or p.destination_insee in forcees:
+            return True
+        r = connues.get((p.origin_insee, p.destination_insee))
+        if r is None or not r.fresh(now, settings.shared_cache.max_age_years):
+            return True
+        return limite is not None and parse_date(r.calculated_at) < limite
+
+    manquantes = [p for p in paires if a_calculer(p)]
     debit = settings.ign.rate_limit_per_sec
     bilan = {"communes": len(communes), "paires": len(paires), "deja_connues": len(paires) - len(manquantes),
              "manquantes": len(manquantes), "calculees": 0, "echecs": 0}

@@ -90,6 +90,20 @@ def read_cache_rows(path: Path, *, tolerant: bool = False) -> dict[tuple[str, st
     return rows
 
 
+def merge_latest(
+    rows: dict[tuple[str, str], CachedRoute], new: dict[tuple[str, str], CachedRoute]
+) -> None:
+    """Fusionne deux caches : pour une paire, le calcul le plus récent fait foi.
+
+    Un recalcul forcé (route modifiée) peut ainsi être écrit dans le cache
+    régional et l'emporter sur une ligne plus ancienne du cache principal.
+    """
+    for key, route in new.items():
+        old = rows.get(key)
+        if old is None or parse_date(route.calculated_at) >= parse_date(old.calculated_at):
+            rows[key] = route
+
+
 class SharedRouteCache:
     """Journal CSV append-only : dernière ligne par paire orientée faisant foi.
 
@@ -187,8 +201,8 @@ class SharedRouteCache:
                 os.fsync(file.fileno())
         for extra in self.extra_paths:
             if extra.exists():
-                self.rows.update(read_cache_rows(extra, tolerant=True))
-        self.rows.update(read_cache_rows(self.path))
+                merge_latest(self.rows, read_cache_rows(extra, tolerant=True))
+        merge_latest(self.rows, read_cache_rows(self.path))
 
     def get(self, origin: str, destination: str, *, now: datetime) -> CachedRoute | None:
         row = self.rows.get((origin, destination))
