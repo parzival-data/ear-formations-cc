@@ -283,3 +283,24 @@ def test_ear2027_all_61140_candidates_are_cached(tmp_path, monkeypatch):
             "failed": 0,
         }
     assert hashlib.sha256(seed.read_bytes()).digest() == original
+
+
+def test_region_cache_is_reused_without_new_call(settings, tmp_path):
+    region = tmp_path / "region"
+    region.mkdir()
+    with SharedRouteCache(region / "cache_2A.csv", None) as cache:
+        cache.save(result("2A001", "01001"), now=NOW)
+    # Ligne interrompue d'un précalcul en cours : ignorée à la lecture.
+    with (region / "cache_2A.csv").open("a", encoding="utf-8") as file:
+        file.write("2A001,01001,9")
+    settings.shared_cache.region_dir = region
+
+    class Refus:
+        def route(self, *args):
+            raise AssertionError("aucun appel attendu")
+
+        def close(self):
+            pass
+
+    report = compute_shared_routes(CITIES, settings, client=Refus(), now=NOW)
+    assert report["missing_or_expired"] == 0 and report["cached"] == 2

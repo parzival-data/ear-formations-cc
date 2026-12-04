@@ -266,15 +266,15 @@
 
   /**
    * Paramètres du modèle pour les communes de la campagne.
-   * Temps : cache IGN ; pour une paire qui touche une commune absente du cache,
-   * estimation à vol d'oiseau (détour et vitesse moyenne), signalée comme telle.
-   * Une paire de deux communes du cache mais absente de celui-ci est jugée
-   * trop longue, comme dans le CP-SAT.
+   * Temps : cache IGN (y compris le précalcul régional) ; pour une paire
+   * absente du cache, estimation à partir de la distance à vol d'oiseau
+   * (droite calée sur le cache), signalée comme telle (modele.estimes).
    */
   function construireModele(communes, trajets, regles, params) {
     const parCode = new Map(communes.map((c) => [c.code, c]));
     const regle = regles.cc_count;
     const tau = new Map();
+    const estimes = new Set();
     let estimees = 0;
     for (const o of communes) {
       for (const d of communes) {
@@ -283,13 +283,16 @@
         let estime = false;
         if (o.code === d.code) m = 0;
         else if (trajets.minutes.has(cle)) m = trajets.minutes.get(cle);
-        else if (!trajets.connues.has(o.code) || !trajets.connues.has(d.code)) {
+        else {
           m = Math.ceil(estimerMinutes(distanceKm(o, d), regles));
           estime = true;
-        } else continue;
+        }
         if (m <= params.T) {
           tau.set(cle, m);
-          if (estime) estimees++;
+          if (estime) {
+            estimees++;
+            estimes.add(cle);
+          }
         }
       }
     }
@@ -303,7 +306,7 @@
       eTPC.set(c.code, coutEligibilite(c.population, "TPC", regles));
       slots.set(c.code, c.categorie === "PC" ? regles.pivot_slots.M_PC : regles.pivot_slots.M_TPC);
     }
-    return { communes, parCode, tau, q, ePC, eTPC, slots, estimees, params, regles };
+    return { communes, parCode, tau, q, ePC, eTPC, slots, estimees, estimes, params, regles };
   }
 
   function coutArc(modele, code, session) {

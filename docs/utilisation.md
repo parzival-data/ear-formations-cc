@@ -41,6 +41,18 @@ Une relance de la même année crée `essai-02/`, sans rien écraser. Pour un es
 
 Les sessions de la page figurent dans l'e-mail (`lieu:type`). Pour repartir de ces sessions et seulement réaffecter les communes : commande `reassign` de l'optimiseur (`docs/outils/methodes-de-resolution.md`).
 
+### Précalculer les trajets d'une région
+
+Pour que la page ait de vrais temps IGN (et non des estimations) sur toute une région :
+
+```bash
+ear trajets-region --compter                 # complète les communes et compte (aucun appel IGN)
+ear trajets-region --max-paires 140000       # une séance (environ 8 h à 5 requêtes/s) ; relancer pour reprendre
+ear trajets-region --departements 14,27,50,61,76   # autre région
+```
+
+Résultats dans `campagnes/trajets/region/cache_DD.csv` (un fichier par département), réutilisés par `ear campagne` et par la page après `python3 outils/web/construire_donnees.py`.
+
 ## 3. Mettre à jour les données de la page
 
 ```bash

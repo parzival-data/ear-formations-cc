@@ -19,6 +19,7 @@ database:
 shared_cache:
   path: "../../campagnes/trajets/cache_trajets.csv"
   seed_sqlite_path: "../../donnees/cache/travel_times.sqlite"
+  region_dir: "../../campagnes/trajets/region"
   max_age_years: 5
 
 geocode:

@@ -4,8 +4,9 @@
 Sources (bibliothèque standard + PyYAML) :
 
 - ``campagnes/referentiel/communes_geo.csv`` : communes connues ;
-- ``campagnes/trajets/cache_trajets.csv`` : temps de trajet IGN (dernière ligne
-  par paire orientée, minutes arrondies au supérieur comme ``prepare-data``) ;
+- ``campagnes/trajets/cache_trajets.csv`` et ``campagnes/trajets/region/`` :
+  temps de trajet IGN (dernière ligne par paire orientée, minutes arrondies au
+  supérieur comme ``prepare-data``) ;
 - ``code/optimiseur/config/config_ear2027.yaml`` : règles du modèle (CC par
   commune, emplacements, coûts d'éligibilité, poids).
 
@@ -19,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import json
 import math
 from pathlib import Path
@@ -47,8 +49,12 @@ def communes() -> list[dict]:
 def trajets(codes: list[str]) -> dict:
     index = {c: i for i, c in enumerate(codes)}
     dernieres: dict[tuple[str, str], float] = {}
-    with (RACINE / "campagnes" / "trajets" / "cache_trajets.csv").open(encoding="utf-8") as f:
-        for l in csv.DictReader(f):
+    dossier = RACINE / "campagnes" / "trajets"
+    # Précalcul régional d'abord (ear trajets-region), cache principal ensuite : il fait foi.
+    for chemin in [*sorted((dossier / "region").glob("cache_*.csv")), dossier / "cache_trajets.csv"]:
+        texte = chemin.read_text(encoding="utf-8")
+        texte = texte[: texte.rfind("\n") + 1]  # ligne interrompue d'un calcul en cours
+        for l in csv.DictReader(io.StringIO(texte)):
             o, d = l["origine"], l["destination"]
             if o in index and d in index and o != d:
                 dernieres[(o, d)] = float(l["minutes"])
