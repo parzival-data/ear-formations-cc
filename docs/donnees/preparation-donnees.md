@@ -6,7 +6,7 @@ Commande `prepare-data` ([commandes-optimiseur](../../docs/outils/commandes-opti
 |---|---|---|
 | `info_minimum.ods` | Feuille1 | `communes_clean.csv` (colonnes « Code commune », « Commune », « Catégorie », « Territoire EAR 2027 », « Population 2023 », « Logements 2023 ») |
 | `matrice_temps_trajets_max_90min.ods` | matrix_minutes (matrice large, lignes = origines) | `temps_trajet_clean.csv` (format long) |
-| `cities_geocoded.ods` | cities (`insee_code`, `lat`, `lon`) | coordonnées jointes aux communes ⚠️ fichier absent du dépôt (Q08) |
+| `cities_geocoded.ods` | cities (`insee_code`, `lat`, `lon`) | coordonnées jointes aux communes (fichier retrouvé, Q08 ✅, inventaire-donnees) |
 
 Contrôles : codes INSEE normalisés, catégories PC/TPC, doublons, valeurs manquantes. `--report` écrit `outputs/reports/rapport_preparation_donnees.md` ; `--dry-run` n'écrit rien ; `--strict` échoue en cas d'anomalie bloquante.
 
