@@ -20,6 +20,6 @@ Seuils dans `exports.alerts` de la configuration : `capacity_close_ratio` 0,9 (s
 
 ## Carte
 
-Page HTML autonome : cercles = PC, carrés = TPC, gros symbole = pivot, couleur = session, contour = niveau d'alerte. Filtres (pivots seuls, alertes), tableaux des sessions et communes. Nécessite les coordonnées (Q08). Le fond de carte est chargé en ligne à l'ouverture.
+Page HTML autonome : cercles = PC, carrés = TPC, gros symbole = pivot, couleur = session, contour = niveau d'alerte. Filtres (pivots seuls, alertes), tableaux des sessions et communes. Nécessite les coordonnées des communes (`cities_geocoded.ods`, voir inventaire-donnees). Le fond de carte est chargé en ligne à l'ouverture.
 
-C'est la base naturelle de la future page web sans Python (feuille-de-route).
+La page web publique dessine sa propre carte (Leaflet) à partir des mêmes principes (campagnes-annuelles, section 9).
