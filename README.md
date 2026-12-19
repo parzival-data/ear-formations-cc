@@ -1,6 +1,6 @@
 # Formations des coordonnateurs communaux (EAR)
 
-Outil de répartition des coordonnateurs communaux (CC) de l'enquête annuelle de recensement (EAR) en sessions de formation, conçu pendant un stage à l'Insee, direction régionale Auvergne-Rhône-Alpes (2026).
+Outil de répartition des coordonnateurs communaux (CC) de l'enquête annuelle de recensement (EAR) en sessions de formation, conçu par Timo Nogier (ENSAI) pendant son stage de première année à l'Insee, direction régionale Auvergne-Rhône-Alpes (juin-juillet 2026), puis repris en décembre 2026.
 
 - **Utiliser la page web** (aucune installation) : voir [docs/utilisation.md](docs/utilisation.md).
 - **Comprendre le code** : [docs/architecture.md](docs/architecture.md), puis le modèle mathématique dans [docs/modele/](docs/modele/probleme.md).
@@ -19,7 +19,7 @@ Chaque commune envoie 1 ou 2 coordonnateurs (2 au-delà de 5 000 habitants) en f
 | `campagnes/` | Référentiel des communes et cache des temps de trajet |
 | `docs/` | Documentation |
 
-Ce dépôt est une copie publique générée automatiquement : les modifications se font dans le dépôt de travail, puis sont recopiées ici.
+Ce dépôt est une copie publique générée automatiquement : les modifications se font dans le dépôt de travail (privé), puis sont recopiées ici. Il ne contient aucune donnée de travail interne : ni catégories PC/TPC, ni territoires, ni résultats du stage. Dans la documentation, les identifiants D-xxx (décisions) et Qxx (questions), ainsi que les chemins `donnees/`, `05-resultats/` ou `08-archives/`, renvoient au dépôt de travail et ne sont pas publiés ici.
 
 ## Sources des données
 

@@ -14,4 +14,4 @@ Chaque proposition recalcule les charges en CC, les temps avant/après, le gain,
 
 Sorties : `business_reallocation_proposals.csv` (détail) et `business_reallocation_summary.csv` (synthèse par règle).
 
-Ces règles sont simples et pourraient être recodées en JavaScript pour la page web (feuille-de-route).
+Ces règles ne sont pas reprises par la page web ni lancées par `ear campagne` (campagnes-annuelles) : on les demande à part, après le calcul exact.
