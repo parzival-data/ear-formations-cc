@@ -39,13 +39,14 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -U pip setuptools wheel
       - run: python -m pip install -e code/temps-trajet -e code/campagne
+      # Seuls les artefacts des runs de main de ce dépôt (jamais ceux d'une PR venue d'un fork).
       - name: Reprendre les trajets de la tranche précédente
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p campagnes/trajets/region
           id=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=trajets-aura&per_page=20" \
-                 --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
+                 --jq '[.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].id // empty')
           if [ -n "$id" ]; then
             gh api "repos/${{ github.repository }}/actions/artifacts/$id/zip" > precedent.zip
             unzip -o -q precedent.zip -d campagnes/trajets/region
