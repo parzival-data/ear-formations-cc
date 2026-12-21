@@ -57,7 +57,11 @@ jobs:
         env:
           PYTHONUNBUFFERED: "1"
         run: timeout -s INT -k 120 160m ear trajets-region --origines "$ORIGINES" 2>&1 | tee calcul.log || true
-      - name: Garder les trajets pour la tranche suivante
+      - name: Résumé lisible sans connexion (annotations publiques)
+        if: always()
+        run: |
+          wc -l campagnes/trajets/region/cache_*.csv 2>/dev/null | tail -n 1 | sed 's/^/::notice title=Trajets en cache::/'
+          tail -n 12 calcul.log 2>/dev/null | sed 's/^/::notice title=Calcul::/' || echo "::warning::calcul.log absent"      - name: Garder les trajets pour la tranche suivante
         if: always()
         uses: actions/upload-artifact@v4
         with:
