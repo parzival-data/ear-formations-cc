@@ -1,0 +1,64 @@
+# Précalcul des temps de trajet IGN d'Auvergne-Rhône-Alpes (ear trajets-region),
+# par tranches de moins de 3 h qui reprennent là où la précédente s'est arrêtée.
+#
+# Les trajets calculés ne sont jamais commités ici : ils passent d'une tranche à
+# l'autre par un artefact « trajets-aura » (gardé 30 jours), que le dépôt privé
+# récupère ensuite. Origines traitées ici : les départements que le calcul
+# local ne fait pas (01, 03, 07 et 74 sont faits ailleurs).
+name: Trajets AURA
+
+on:
+  schedule:
+    - cron: "7 */3 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/trajets.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: trajets-aura
+  cancel-in-progress: false
+
+env:
+  ORIGINES: "73,69,63,43,42,38,26,15"
+
+jobs:
+  tranche:
+    runs-on: ubuntu-latest
+    timeout-minutes: 175
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -U pip setuptools wheel
+      - run: python -m pip install -e code/temps-trajet -e code/campagne
+      - name: Reprendre les trajets de la tranche précédente
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p campagnes/trajets/region
+          id=$(gh api "repos/${{ github.repository }}/actions/artifacts?name=trajets-aura&per_page=20" \
+                 --jq '[.artifacts[] | select(.expired | not)][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api "repos/${{ github.repository }}/actions/artifacts/$id/zip" > precedent.zip
+            unzip -o -q precedent.zip -d campagnes/trajets/region
+            rm precedent.zip
+          fi
+          wc -l campagnes/trajets/region/*.csv 2>/dev/null || echo "Aucun trajet repris"
+      - name: Calculer (arrêt propre au bout de 2 h 40)
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: timeout -s INT -k 120 160m ear trajets-region --origines "$ORIGINES" || true
+      - name: Garder les trajets pour la tranche suivante
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trajets-aura
+          path: campagnes/trajets/region/cache_*.csv
+          retention-days: 30
+          if-no-files-found: ignore
