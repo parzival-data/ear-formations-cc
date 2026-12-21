@@ -197,6 +197,8 @@ class IgnRouteClient:
             "crs": self.settings.crs,
             "getSteps": self.settings.get_steps,
             "getBbox": self.settings.get_bbox,
+            # Géométrie inutilisée : en polyline, la réponse est environ 3,5 fois plus légère.
+            "geometryFormat": "polyline",
         }
 
     def _write_raw_response(self, origin: str, destination: str, text: str) -> None:
