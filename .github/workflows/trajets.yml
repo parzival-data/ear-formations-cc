@@ -4,7 +4,7 @@
 # Les trajets calculés ne sont jamais commités ici : ils passent d'une tranche à
 # l'autre par un artefact « trajets-aura » (gardé 30 jours), que le dépôt privé
 # récupère ensuite. Origines traitées ici : les départements que le calcul
-# local ne fait pas (01, 03, 07, 15, 26 et 74 sont faits ailleurs).
+# local ne fait pas (01, 03, 07, 15, 26, 38, 42 et 74 sont faits ailleurs).
 # Chaque tranche relance la suivante (workflow_dispatch, seul événement que le jeton
 # du workflow peut déclencher), sans attendre le cron, qui reste en secours.
 name: Trajets AURA
@@ -30,7 +30,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  ORIGINES: "73,69,63,43,42,38"
+  ORIGINES: "73,69,63,43"
 
 jobs:
   tranche:
