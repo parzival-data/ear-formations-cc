@@ -382,7 +382,37 @@ def build_statistics(
         "sessions_saturees": sum(1 for row in session_rows if row["nombre_CC"] == config.parameters.Q),
         "violations": [],
         "warnings": warnings,
+        "solveur": solution.solver_info,
     }
+
+
+def _markdown_solver(info: dict[str, Any]) -> list[str]:
+    """Borne, ecart, temps et versions : dit si la solution est prouvee optimale."""
+
+    if not info:
+        return ["- Informations solveur non disponibles."]
+    gap = info.get("ecart_relatif")
+    gap_text = "non disponible" if gap is None else f"{gap:.2%}"
+    if info.get("statut") == "OPTIMAL":
+        verdict = "solution prouvee optimale (ecart nul)."
+    elif gap is not None:
+        verdict = (
+            f"solution non prouvee optimale : au plus {gap_text} au-dessus du meilleur objectif possible "
+            "(borne de CP-SAT)."
+        )
+    else:
+        verdict = "aucune borne disponible."
+    versions = info.get("versions", {})
+    parametres = info.get("parametres", {})
+    return [
+        f"- Verdict : {verdict}",
+        f"- Objectif : {info.get('objectif')}",
+        f"- Borne inferieure prouvee : {info.get('borne_inferieure')}",
+        f"- Ecart relatif : {gap_text}",
+        f"- Temps de calcul : {info.get('temps_s')} s",
+        "- Parametres : " + (", ".join(f"{k}={v}" for k, v in parametres.items()) or "par defaut"),
+        "- Versions : " + ", ".join(f"{k} {v}" for k, v in versions.items()),
+    ]
 
 
 def _write_csv(path: Path, fieldnames: list[str], rows: list[dict[str, Any]]) -> None:
@@ -434,6 +464,10 @@ def _write_markdown_report(
         f"- Obj_trajet : {solution.objective.Obj_trajet}",
         f"- Obj_eligibilite : {solution.objective.Obj_eligibilite}",
         f"- Obj_mixite : {solution.objective.Obj_mixite}",
+        "",
+        "## Solveur",
+        "",
+        *_markdown_solver(solution.solver_info),
         "",
         "## Contraintes validees",
         "",

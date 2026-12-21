@@ -16,4 +16,6 @@ Contraintes **dures** : une solution qui en viole une n'est pas faisable. Toutes
 
 L'admissibilité des trajets ($a_{ij}$, seuil T) et la compatibilité ($b_{ij}$) ne sont pas des contraintes écrites : elles décident quelles variables $x_{ijm}$ existent (D-008).
 
+**Construction** (`code/optimiseur/src/cc_formation_optimizer/model_builder.py`) : les variables $x_{ijm}$ sont indexées par commune et par slot avant d'écrire C-01, C-03 et C-09, au lieu de relire toutes les variables pour chaque commune ou chaque slot. Sur les données réelles (543 communes, 57 264 variables $x$), la construction passe de 134 à 150 s à moins de 2 s, pour un modèle **identique** (même empreinte du modèle CP-SAT, vérifiée le 21/12/2026). Gain surtout pour `menu`, qui construit le modèle une fois par profil.
+
 Ce que ces contraintes **n'imposent pas** : [limites-du-modele](../../docs/modele/limites-du-modele.md).

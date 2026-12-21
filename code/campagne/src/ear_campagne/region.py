@@ -114,7 +114,6 @@ def precalculer(
     compter: bool = False,
     recalculer: tuple[str, ...] = (),
     avant: str | None = None,
-    origines: tuple[str, ...] = (),
     telecharger: Telecharger = telecharger_json,
     client=None,
     afficher=print,
@@ -126,9 +125,6 @@ def precalculer(
     ``recalculer`` : codes de communes dont tous les trajets (au départ ou à
     l'arrivée) sont recalculés même s'ils sont en cache (route modifiée).
     ``avant`` : date AAAA-MM-JJ ; recalcule aussi les trajets calculés avant.
-    ``origines`` : ne calcule que les trajets au départ de ces départements, dans cet ordre
-    (les lieux d'arrivée restent ceux de tous les ``departements``) ; sert à partager le
-    calcul entre plusieurs machines.
     Le calcul le plus récent l'emporte ensuite partout (``merge_latest``).
     """
 
@@ -190,12 +186,6 @@ def precalculer(
     )
     if hors_ligne or compter or not manquantes:
         return bilan
-    if origines:
-        inconnus = set(origines) - set(departements)
-        if inconnus:
-            raise ValueError(f"Département(s) d'origine hors des départements choisis : {', '.join(sorted(inconnus))}")
-        manquantes = [p for p in manquantes if departement_du_code(p.origin_insee) in origines]
-        afficher(f"Origines {','.join(origines)} : {len(manquantes)} trajet(s) à calculer")
     a_faire = manquantes[:max_paires] if max_paires else manquantes
     settings.runtime.mode = "ign"
     settings.runtime.allow_network = True
@@ -208,8 +198,7 @@ def precalculer(
     par_departement: dict[str, list[Paire]] = defaultdict(list)
     for p in a_faire:
         par_departement[departement_du_code(p.origin_insee)].append(p)
-    ordre = [d for d in origines if d in par_departement] if origines else sorted(par_departement)
-    for departement in ordre:
+    for departement in sorted(par_departement):
         lot = par_departement[departement]
         afficher(f"Département {departement} : {len(lot)} trajet(s)…")
 

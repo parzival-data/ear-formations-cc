@@ -18,7 +18,8 @@ Le modèle exact ([variables-et-objectif](../../docs/modele/variables-et-objecti
 python lancer.py cp-sat                      # configuration de référence (1 200 s, 8 cœurs)
 python lancer.py cp-sat --temps 600 --coeurs 4
 python lancer.py cp-sat-assoupli             # si le modèle strict est infaisable (A-1 à A-8)
-python lancer.py mini-test                   # 2 communes, moins d'une seconde : vérifie l'installation
+python lancer.py mini-test                   # 2 communes, moins d'une seconde : vérifie l'installation (et le menu)
+python lancer.py menu                        # 4 solutions contrastées à présenter au SES (D-038 🟡)
 ```
 
 Le lanceur prépare d'abord les données **avec les diagonales** (commune → elle-même, 0 min), comportement par défaut de `prepare-data` (D-029) : sans elles, aucun pivot ne peut être dans sa propre session (resultats-cp-sat-2026-12). `--sans-diagonales` les retire.
@@ -31,6 +32,7 @@ Le calcul est long : Timo le lance à la main ; une IA ne lance que `mini-test`.
 |---|---|---|---|
 | `cp-sat` ★ | Modèle exact | Modèle complet, objectif pondéré w_t, w_e, w_m | 20 min |
 | `cp-sat-assoupli` | Modèle exact | Assouplissement hiérarchique ([assouplissements](../../docs/modele/assouplissements.md)) | jusqu'à plusieurs × 20 min |
+| `menu` | Modèle exact | 4 solutions contrastées : référence, moins de sessions, trajet total minimal, pire trajet minimal (menu-de-solutions) | jusqu'à 7 × 5 min (`--temps` par étape) |
 | `reaffectation` | Amélioration | Garde les sessions d'une solution et réaffecte toutes les communes à l'optimum (ci-dessous) | secondes |
 | `glouton-repare` | Heuristique | `glouton`, puis réparation locale stricte (ci-dessous) | < 1 min |
 | `glouton` | Heuristique | Pivots PC par k-medoids, complément TPC, quelques formations TPC (heuristiques-bac-a-sable) | secondes |
@@ -76,7 +78,7 @@ Le journal `*_actions.csv` trace chaque mouvement. Sur les données réelles (03
 
 ## Évaluation commune
 
-Chaque solution, quelle que soit sa méthode, est mesurée par `cc-formation-optimizer evaluate` (`code/optimiseur/src/cc_formation_optimizer/evaluation.py`) avec **les règles du modèle** : contraintes C-01 à C-08, budgets, objectif recalculé avec les poids de la configuration. Le contrôle est fiable : il retrouve à l'unité l'objectif du solveur pour les calculs de juillet (2 368 440) et de décembre (3 148 180).
+Chaque solution, quelle que soit sa méthode, est mesurée par `cc-formation-optimizer evaluate` (`code/optimiseur/src/cc_formation_optimizer/evaluation.py`) avec **les règles du modèle** : affectation unique (C-01), capacité et remplissage (C-03), budgets (C-05, C-06), pas de commune PC en session TPC (C-08), trajets connus et ≤ T (D-008), compatibilités `b_ij`, nombre de sessions par pivot (`M_PC`, `M_TPC`), un seul pivot et un seul type par session, objectif recalculé avec les poids de la configuration. Comme dans le modèle, un trajet absent de la matrice est une violation : le temps écrit dans le fichier ne sert qu'aux indicateurs. Le contrôle est fiable : il retrouve à l'unité l'objectif du solveur pour les calculs de juillet (2 368 440) et de décembre (3 148 180).
 
 Bilan au 03/12/2026 (`python lancer.py comparer`, heuristiques avec L = 6) :
 
@@ -85,7 +87,7 @@ Bilan au 03/12/2026 (`python lancer.py comparer`, heuristiques avec L = 6) :
 | `reference-juillet` (CP-SAT) | oui | 543 | 55 | 22,6 min | **2 368 440** |
 | `glouton-repare` | oui, mais 2 pivots PC de moins de 500 habitants | 543 | 52 | 26,8 min | 8 836 857 |
 | `glouton` | non (12 communes sans session) | 531 | 49 | 26,6 min | — |
-| `manuel-juin` (jugée avec L = 5) | non : 4 communes PC en session TPC (C-08) ; aucune session sous L ; en plus, 2 pivots PC de moins de 500 habitants | 543 | 51 | 27,3 min | — |
+| `manuel-juin` (jugée avec L = 5) | non : 4 communes PC en session TPC (C-08) ; 1 pivot TPC avec deux sessions (M_TPC = 1, contrôle ajouté le 19/12/2026) ; aucune session sous L ; en plus, 2 pivots PC de moins de 500 habitants | 543 | 51 | 27,3 min | — |
 | regroupements (`k-medoids`…) | non (capacité, budgets, C-08) | 342 à 543 | 40 à 50 | 21 à 33 min | — |
 
 Lecture (03/12/2026, après l'audit) :

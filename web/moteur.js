@@ -231,7 +231,6 @@
     return 2 * 6371 * Math.asin(Math.sqrt(h));
   }
 
-  /** Index des trajets du cache : "o|d" -> minutes, et communes présentes dans le cache. */
   /**
    * Temps estimé (minutes) pour une distance à vol d'oiseau (km) : droite
    * calée sur les temps IGN du cache (regles.estimation, construire_donnees.py).
@@ -242,17 +241,17 @@
     return (km * regles.facteur_detour_estimation / regles.vitesse_estimation_kmh) * 60;
   }
 
+  /** Index des trajets IGN : "o|d" -> minutes. `paires` : triplets plats (indice o, indice d, minutes). */
   function indexerTrajets(codes, paires) {
-    const minutes = new Map();
-    const connues = new Set();
+    return ajouterTrajets({ minutes: new Map() }, codes, paires);
+  }
+
+  /** Ajoute à l'index les trajets d'un fichier par département (web/donnees/trajets/DD.json). */
+  function ajouterTrajets(index, codes, paires) {
     for (let i = 0; i < paires.length; i += 3) {
-      const o = codes[paires[i]];
-      const d = codes[paires[i + 1]];
-      minutes.set(o + "|" + d, paires[i + 2]);
-      connues.add(o);
-      connues.add(d);
+      index.minutes.set(codes[paires[i]] + "|" + codes[paires[i + 1]], paires[i + 2]);
     }
-    return { minutes, connues };
+    return index;
   }
 
   function coutEligibilite(population, type, regles) {
@@ -366,9 +365,14 @@
         dist[s] = 0;
         const tas = new Tas();
         tas.ajouter(0, s);
+        const fixe = new Uint8Array(N);
         while (tas.taille) {
           const [d, v] = tas.extraire();
-          if (d > dist[v]) continue;
+          if (d > dist[v] || fixe[v]) continue;
+          fixe[v] = 1;
+          // Arrêt dès que le puits est atteint : les potentiels restent valides
+          // (nœuds non fixés relevés de dist[t]).
+          if (v === t) break;
           for (let e = this.tete[v]; e !== -1; e = this.suivant[e]) {
             if (this.cap[e] <= 0) continue;
             const w = this.vers[e];
@@ -381,7 +385,7 @@
           }
         }
         if (dist[t] === Infinity) throw new Error("Flot non résolu : demande impossible à satisfaire.");
-        for (let v = 0; v < N; v++) if (dist[v] < Infinity) potentiel[v] += dist[v];
+        for (let v = 0; v < N; v++) potentiel[v] += fixe[v] ? dist[v] : dist[t];
         let delta = besoin - envoye;
         for (let v = t; v !== s; v = this.vers[arcPrecedent[v] ^ 1]) delta = Math.min(delta, this.cap[arcPrecedent[v]]);
         for (let v = t; v !== s; v = this.vers[arcPrecedent[v] ^ 1]) {
@@ -588,6 +592,90 @@
   }
 
 
+  // ------------------------------------------------ contrôle de la solution
+
+  /**
+   * Contrôle indépendant d'une répartition, règle par règle (mêmes règles que
+   * le CP-SAT, voir 02-modele/contraintes.md), et indicateur de qualité.
+   *
+   * Renvoie la liste des contrôles ({libelle, ok, detail, grave}), quelques
+   * indicateurs et un niveau : "bonne" (tout respecté, trajets fiables),
+   * "a-verifier" (session sous le minimum, trajets souvent estimés) ou
+   * "a-corriger" (règle stricte non respectée).
+   */
+  function controlerSolution(modele, resultat) {
+    const { T, Q, L, f, k } = modele.params;
+    const infini = modele.regles.eligibility_costs.infinity;
+    const parId = new Map(resultat.sessions.map((s) => [s.id, s]));
+    const charge = new Map();
+    const sansSession = [];
+    const tropLoin = [];
+    const pcEnTPC = [];
+    let cc = 0;
+    let ccEstimes = 0;
+    let cc30 = 0;
+    let minutes = 0;
+    for (const c of modele.communes) {
+      const sid = resultat.affectation.get(c.code);
+      const q = modele.q.get(c.code);
+      const s = sid == null ? null : parId.get(sid);
+      if (!s) {
+        sansSession.push(c.nom);
+        continue;
+      }
+      const cle = c.code + "|" + s.pivot;
+      const t = modele.tau.get(cle);
+      if (t === undefined || t > T) tropLoin.push(c.nom);
+      if (s.type === "TPC" && c.categorie === "PC") pcEnTPC.push(c.nom);
+      charge.set(s.id, (charge.get(s.id) || 0) + q);
+      cc += q;
+      minutes += q * (t || 0);
+      if (t !== undefined && t <= 30) cc30 += q;
+      if (modele.estimes.has(cle)) ccEstimes += q;
+    }
+    const sessionsPleines = resultat.sessions.filter((s) => charge.get(s.id) > Q);
+    const sessionsMaigres = resultat.sessions.filter((s) => (charge.get(s.id) || 0) < L);
+    const nTPC = resultat.sessions.filter((s) => s.type === "TPC").length;
+    const nPC = resultat.sessions.length - nTPC;
+    const parPivot = new Map();
+    for (const s of resultat.sessions) parPivot.set(s.pivot, (parPivot.get(s.pivot) || 0) + 1);
+    const lieuxSatures = [...parPivot].filter(([p, n]) => n > modele.slots.get(p)).map(([p]) => modele.parCode.get(p).nom);
+    const lieuxInterdits = resultat.sessions
+      .filter((s) => (s.type === "TPC" ? modele.eTPC : modele.ePC).get(s.pivot) >= infini)
+      .map((s) => modele.parCode.get(s.pivot).nom);
+    const objectif = calculerObjectif(modele, resultat.sessions, resultat.affectation);
+    const extrait = (liste) => (liste.length ? ` : ${liste.slice(0, 5).join(", ")}${liste.length > 5 ? "…" : ""}` : "");
+    const controles = [
+      { libelle: "Chaque commune a une session", ok: !sansSession.length, grave: true, detail: `${sansSession.length} sans session${extrait(sansSession)}` },
+      { libelle: `Trajet de ${T} min au plus`, ok: !tropLoin.length, grave: true, detail: `${tropLoin.length} au-delà${extrait(tropLoin)}` },
+      { libelle: "Communes PC jamais en session TPC", ok: !pcEnTPC.length, grave: true, detail: `${pcEnTPC.length} cas${extrait(pcEnTPC)}` },
+      { libelle: `${Q} coordonnateurs au plus par session`, ok: !sessionsPleines.length, grave: true, detail: `${sessionsPleines.length} session(s) trop pleine(s)` },
+      { libelle: `${L} coordonnateurs au moins par session`, ok: !sessionsMaigres.length, grave: false, detail: `${sessionsMaigres.length} session(s) sous le minimum` },
+      { libelle: `${f} sessions PC et ${k} sessions TPC au plus`, ok: nPC <= f && nTPC <= k, grave: true, detail: `${nPC} PC, ${nTPC} TPC` },
+      { libelle: "Nombre de sessions par lieu respecté", ok: !lieuxSatures.length, grave: true, detail: `${lieuxSatures.length} lieu(x)${extrait(lieuxSatures)}` },
+      { libelle: "Lieux assez peuplés pour leur session", ok: !lieuxInterdits.length, grave: true, detail: `${lieuxInterdits.length} lieu(x)${extrait(lieuxInterdits)}` },
+      {
+        libelle: "Objectif recalculé identique", ok: !resultat.objectif || Math.abs(objectif.total - resultat.objectif.total) < 1e-6,
+        grave: true, detail: `${Math.round(objectif.total)}`,
+      },
+    ];
+    const partEstimee = cc ? ccEstimes / cc : 0;
+    const graves = controles.filter((c) => !c.ok && c.grave).length;
+    const legers = controles.filter((c) => !c.ok && !c.grave).length;
+    let niveau = "bonne";
+    if (graves) niveau = "a-corriger";
+    else if (legers || partEstimee > 0.1) niveau = "a-verifier";
+    return {
+      niveau,
+      controles,
+      objectif,
+      indicateurs: {
+        cc, partEstimee, part30: cc ? cc30 / cc : 0, moyen: cc ? minutes / cc : 0,
+        remplissage: resultat.sessions.length ? cc / (resultat.sessions.length * Q) : 0,
+      },
+    };
+  }
+
   // ------------------------------------------------- proposition de départ
 
   /** Score d'une répartition : objectif du CP-SAT plus les pénalités du flot. */
@@ -631,7 +719,7 @@
    * de chaque session sur son meilleur lieu, ajout là où des communes restent
    * seules, fermeture des sessions de trop. Le CP-SAT reste le calcul définitif.
    */
-  function proposerSessions(modele) {
+  function proposerSessions(modele, options) {
     const { Q, f, k } = modele.params;
     const w = modele.regles.objective_weights;
     const infini = modele.regles.eligibility_costs.infinity;
@@ -771,7 +859,10 @@
       if (nombre(r.sessions, "TPC") >= k) break;
       essayer(r.sessions.map((x) => (x.id === s.id ? nouvelle(x.pivot, "TPC") : x)));
     }
-    // 6. Réaffectation complète ; une session restée sous le minimum est fermée si c'est mieux.
+    // 6. Recherche locale : ouvrir, fermer, déplacer, échanger ou changer de type une session.
+    const recherche = rechercheLocale(modele, () => r, essayer, voisins, nouvelle, options || {});
+
+    // 7. Réaffectation complète ; une session restée sous le minimum est fermée si c'est mieux.
     let resultat = reaffecter(modele, r.sessions);
     for (let garde = 0; garde < 3 && resultat.deficits.size; garde++) {
       const id = resultat.deficits.keys().next().value;
@@ -779,12 +870,208 @@
       if (scoreRepartition(modele, autre) >= scoreRepartition(modele, resultat)) break;
       resultat = autre;
     }
-    return { sessions: resultat.sessions, resultat };
+    return { sessions: resultat.sessions, resultat, recherche };
+  }
+
+  /**
+   * Recherche locale sur les lieux de formation (D-039).
+   *
+   * À chaque tour, tous les mouvements simples sont notés par un gain estimé
+   * (affectations des autres communes figées, capacités ignorées) ; les plus
+   * prometteurs sont évalués par le flot exact, et le premier qui baisse le
+   * score est retenu. Arrêt quand aucun des meilleurs candidats n'améliore,
+   * ou au bout du budget d'évaluations (déterministe) ou de temps (garde-fou).
+   */
+  function rechercheLocale(modele, etat, essayer, voisins, nouvelle, options) {
+    const maxEvaluations = options.maxEvaluations == null ? 150 : options.maxEvaluations;
+    const maxMs = options.maxMs == null ? 20000 : options.maxMs;
+    const parTour = options.candidatsParTour || 10;
+    const { Q, L, f, k } = modele.params;
+    const w = modele.regles.objective_weights;
+    const infini = modele.regles.eligibility_costs.infinity;
+    const codes = modele.communes.map((c) => c.code);
+    const eligibilite = (p, type) => (type === "TPC" ? modele.eTPC : modele.ePC).get(p);
+    const debut = Date.now();
+    const scoreDepart = etat().score;
+    const objectif = () => calculerObjectif(modele, etat().sessions, etat().affectation).total;
+    const objectifDepart = objectif();
+    let evaluations = 0;
+    let acceptes = 0;
+    const compte = { ouvrir: 0, fermer: 0, deplacer: 0, echanger: 0, type: 0 };
+
+    while (evaluations < maxEvaluations && Date.now() - debut < maxMs) {
+      const r = etat();
+      const parId = new Map(r.sessions.map((s) => [s.id, s]));
+      const membres = new Map(r.sessions.map((s) => [s.id, []]));
+      const actuel = new Map();
+      for (const c of codes) {
+        const sid = r.affectation.get(c);
+        const q = modele.q.get(c);
+        if (sid === null) actuel.set(c, PENALITE_NON_AFFECTE * q);
+        else {
+          actuel.set(c, q * coutArc(modele, c, parId.get(sid)));
+          membres.get(sid).push(c);
+        }
+      }
+      const n = new Map();
+      for (const s of r.sessions) n.set(s.pivot, (n.get(s.pivot) || 0) + 1);
+      const nTPC = r.sessions.filter((s) => s.type === "TPC").length;
+      const nPC = r.sessions.length - nTPC;
+      const libre = (p, quitte) => (n.get(p) || 0) - (quitte === p ? 1 : 0) < modele.slots.get(p);
+      const mouvements = [];
+
+      // Ouvertures : gain des communes qui iraient au nouveau lieu (au plus Q CC).
+      const ouvertures = [];
+      for (const [p, proches] of voisins) {
+        for (const type of ["PC", "TPC"]) {
+          if (eligibilite(p, type) >= infini) continue;
+          let cc = 0;
+          let gain = -w.w_e * eligibilite(p, type);
+          for (const [, c] of proches) {
+            const cout = coutArc(modele, c, { pivot: p, type });
+            if (cout === null) continue;
+            const q = modele.q.get(c);
+            const g = actuel.get(c) - q * cout;
+            if (g <= 0 || cc + q > Q) continue;
+            cc += q;
+            gain += g;
+          }
+          if (cc >= L && gain > 0) ouvertures.push([gain, p, type]);
+        }
+      }
+      ouvertures.sort((a, b) => b[0] - a[0]);
+      for (const [gain, p, type] of ouvertures) {
+        if (!libre(p) || (type === "PC" ? nPC >= f : nTPC >= k)) continue;
+        mouvements.push([gain, "ouvrir", () => r.sessions.concat([nouvelle(p, type)])]);
+      }
+
+      // Fermetures : perte des membres renvoyés vers leur meilleure autre session.
+      const fermetures = [];
+      for (const s of r.sessions) {
+        // Une session sous le minimum coûte PENALITE_DEFICIT par coordonnateur manquant : la fermer le rend.
+        const manque = Math.max(0, L - (r.charge.get(s.id) || 0));
+        let perte = -w.w_e * eligibilite(s.pivot, s.type) - PENALITE_DEFICIT * manque;
+        for (const c of membres.get(s.id)) {
+          let meilleur = null;
+          for (const autre of r.sessions) {
+            if (autre.id === s.id) continue;
+            const cout = coutArc(modele, c, autre);
+            if (cout !== null && (meilleur === null || cout < meilleur)) meilleur = cout;
+          }
+          const q = modele.q.get(c);
+          perte += (meilleur === null ? PENALITE_NON_AFFECTE * q : q * meilleur) - actuel.get(c);
+        }
+        fermetures.push([perte, s]);
+        if (perte < 0) mouvements.push([-perte, "fermer", () => r.sessions.filter((x) => x.id !== s.id)]);
+      }
+      fermetures.sort((a, b) => a[0] - b[0]);
+
+      // Échanges : fermer une session peu utile et en ouvrir une ailleurs.
+      for (const [perte, s] of fermetures.slice(0, 8)) {
+        if (perte >= PENALITE_DEFICIT) break;
+        let pris = 0;
+        for (const [gain, p, type] of ouvertures) {
+          if (pris >= 6) break;
+          if (p === s.pivot || !libre(p, s.pivot)) continue;
+          const nPC2 = nPC - (s.type === "PC" ? 1 : 0);
+          const nTPC2 = nTPC - (s.type === "TPC" ? 1 : 0);
+          if (type === "PC" ? nPC2 >= f : nTPC2 >= k) continue;
+          pris++;
+          // Gain parfois sous-estimé (le flot réaffecte aussi les voisins) : gardé même négatif.
+          mouvements.push([gain - perte, "echanger", () => r.sessions.filter((x) => x.id !== s.id).concat([nouvelle(p, type)])]);
+        }
+      }
+
+      // Déplacements : même session, autre lieu, membres inchangés.
+      for (const s of r.sessions) {
+        const coutEn = (p) => {
+          const e = eligibilite(p, s.type);
+          if (e >= infini) return Infinity;
+          let total = w.w_e * e;
+          for (const c of membres.get(s.id)) {
+            const cout = coutArc(modele, c, { pivot: p, type: s.type });
+            if (cout === null) return Infinity;
+            total += modele.q.get(c) * cout;
+          }
+          return total;
+        };
+        const ici = coutEn(s.pivot);
+        const lieux = [];
+        for (const [, p] of voisins.get(s.pivot) || []) {
+          if (p === s.pivot || !libre(p)) continue;
+          const g = ici - coutEn(p);
+          if (g > -Infinity) lieux.push([g, p]);
+        }
+        // Les trois meilleurs lieux, même à gain estimé négatif (le flot réaffecte aussi les voisins).
+        for (const [g, p] of lieux.sort((a, b) => b[0] - a[0]).slice(0, 3)) {
+          mouvements.push([g, "deplacer", () => r.sessions.map((x) => (x.id === s.id ? nouvelle(p, s.type) : x))]);
+        }
+      }
+
+      // Changement de type : session PC sans commune PC passée en TPC (et l'inverse).
+      for (const s of r.sessions) {
+        const versTPC = s.type === "PC";
+        if (versTPC ? nTPC >= k : nPC >= f) continue;
+        const type = versTPC ? "TPC" : "PC";
+        if (eligibilite(s.pivot, type) >= infini) continue;
+        if (versTPC && membres.get(s.id).some((c) => modele.parCode.get(c).categorie === "PC")) continue;
+        let gain = w.w_e * (eligibilite(s.pivot, s.type) - eligibilite(s.pivot, type));
+        for (const c of membres.get(s.id)) {
+          gain += actuel.get(c) - modele.q.get(c) * coutArc(modele, c, { pivot: s.pivot, type });
+        }
+        // En PC, la session peut aussi accueillir des communes PC voisines : le flot tranchera.
+        if (gain > 0 || !versTPC) {
+          mouvements.push([Math.max(gain, 1), "type", () => r.sessions.map((x) => (x.id === s.id ? nouvelle(x.pivot, type) : x))]);
+        }
+      }
+
+      // Session sous le minimum : changer son type pour qu'elle accueille d'autres communes,
+      // quitte à échanger le type d'une autre session ou à en fermer une si le budget est plein.
+      for (const s of r.sessions) {
+        const manque = Math.max(0, L - (r.charge.get(s.id) || 0));
+        const type = s.type === "PC" ? "TPC" : "PC";
+        if (!manque || eligibilite(s.pivot, type) >= infini) continue;
+        if (type === "TPC" && membres.get(s.id).some((c) => modele.parCode.get(c).categorie === "PC")) continue;
+        const bascule = (x) => (x.id === s.id ? nouvelle(x.pivot, type) : x);
+        const gain = PENALITE_DEFICIT * manque;
+        if (type === "PC" ? nPC < f : nTPC < k) {
+          mouvements.push([gain, "type", () => r.sessions.map(bascule)]);
+          continue;
+        }
+        for (const autre of r.sessions) {
+          if (autre.type !== type || eligibilite(autre.pivot, s.type) >= infini) continue;
+          if (s.type === "TPC" && membres.get(autre.id).some((c) => modele.parCode.get(c).categorie === "PC")) continue;
+          mouvements.push([gain / 2, "type", () => r.sessions.map((x) => (x.id === autre.id ? nouvelle(x.pivot, s.type) : bascule(x)))]);
+        }
+        const fermable = fermetures.find(([, x]) => x.type === type && x.id !== s.id);
+        if (fermable) {
+          mouvements.push([gain - fermable[0], "type", () => r.sessions.filter((x) => x.id !== fermable[1].id).map(bascule)]);
+        }
+      }
+
+      mouvements.sort((a, b) => b[0] - a[0]);
+      let ameliore = false;
+      for (const [, nature, construire] of mouvements.slice(0, parTour)) {
+        if (evaluations >= maxEvaluations || Date.now() - debut >= maxMs) break;
+        evaluations++;
+        if (essayer(construire())) {
+          acceptes++;
+          compte[nature]++;
+          ameliore = true;
+          break;
+        }
+      }
+      if (!ameliore) break;
+    }
+    return {
+      evaluations, acceptes, mouvements: compte, scoreDepart, scoreFinal: etat().score,
+      objectifDepart, objectifFinal: objectif(), ms: Date.now() - debut,
+    };
   }
 
   return {
     LIBELLES, ESSAI, PENALITE_NON_AFFECTE, normaliserEntete, controlerTableau, verifierNomFichier, texteAnomalie,
-    departementDuCode, infoGeoApi, enrichir, indexerTrajets, construireModele, coutArc, resoudreFlot, reaffecter,
-    calculerObjectif, distanceKm, estimerMinutes, proposerSessions, scoreRepartition,
+    departementDuCode, infoGeoApi, enrichir, indexerTrajets, ajouterTrajets, controlerSolution, construireModele, coutArc, resoudreFlot, reaffecter,
+    calculerObjectif, distanceKm, estimerMinutes, proposerSessions, scoreRepartition, evaluerRapide,
   };
 });
