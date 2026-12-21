@@ -13,6 +13,10 @@ on:
   schedule:
     - cron: "7 */3 * * *"
   workflow_dispatch:
+    inputs:
+      essais:
+        description: Échecs de démarrage consécutifs (la chaîne s'arrête à 3)
+        default: "0"
   push:
     branches: [main]
     paths: [".github/workflows/trajets.yml"]
@@ -78,7 +82,14 @@ jobs:
           if grep -qE "Terminé|: 0 trajet\(s\) à calculer" calcul.log 2>/dev/null; then
             echo "Plus rien à calculer pour $ORIGINES"
           elif grep -q "Département" calcul.log 2>/dev/null; then
-            gh workflow run trajets.yml --repo "${{ github.repository }}" --ref main
+            gh workflow run trajets.yml --repo "${{ github.repository }}" --ref main -f essais=0
           else
-            echo "Le calcul n'a pas démarré : pas de relance (le cron prendra le relais)"
+            essais=$(( ${{ inputs.essais || 0 }} + 1 ))
+            if [ "$essais" -le 3 ]; then
+              echo "::warning::Le calcul n'a pas démarré (essai $essais/3) : nouvel essai dans 10 min"
+              sleep 600
+              gh workflow run trajets.yml --repo "${{ github.repository }}" --ref main -f essais=$essais
+            else
+              echo "::error::Le calcul n'a pas démarré 3 fois de suite : chaîne arrêtée (le cron reste en secours)"
+            fi
           fi
