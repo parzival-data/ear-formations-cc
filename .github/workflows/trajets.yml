@@ -4,7 +4,9 @@
 # Les trajets calculés ne sont jamais commités ici : ils passent d'une tranche à
 # l'autre par un artefact « trajets-aura » (gardé 30 jours), que le dépôt privé
 # récupère ensuite. Origines traitées ici : les départements que le calcul
-# local ne fait pas (01, 03, 07 et 74 sont faits ailleurs).
+# local ne fait pas (01, 03, 07, 15, 26 et 74 sont faits ailleurs).
+# Chaque tranche relance la suivante (workflow_dispatch, seul événement que le jeton
+# du workflow peut déclencher), sans attendre le cron, qui reste en secours.
 name: Trajets AURA
 
 on:
@@ -17,14 +19,14 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write
 
 concurrency:
   group: trajets-aura
   cancel-in-progress: false
 
 env:
-  ORIGINES: "73,69,63,43,42,38,26,15"
+  ORIGINES: "73,69,63,43,42,38"
 
 jobs:
   tranche:
@@ -53,7 +55,7 @@ jobs:
       - name: Calculer (arrêt propre au bout de 2 h 40)
         env:
           PYTHONUNBUFFERED: "1"
-        run: timeout -s INT -k 120 160m ear trajets-region --origines "$ORIGINES" || true
+        run: timeout -s INT -k 120 160m ear trajets-region --origines "$ORIGINES" 2>&1 | tee calcul.log || true
       - name: Garder les trajets pour la tranche suivante
         if: always()
         uses: actions/upload-artifact@v4
@@ -62,3 +64,15 @@ jobs:
           path: campagnes/trajets/region/cache_*.csv
           retention-days: 30
           if-no-files-found: ignore
+      - name: Relancer la tranche suivante s'il reste des trajets
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if grep -qE "Terminé|: 0 trajet\(s\) à calculer" calcul.log 2>/dev/null; then
+            echo "Plus rien à calculer pour $ORIGINES"
+          elif grep -q "Département" calcul.log 2>/dev/null; then
+            gh workflow run trajets.yml --repo "${{ github.repository }}" --ref main
+          else
+            echo "Le calcul n'a pas démarré : pas de relance (le cron prendra le relais)"
+          fi
