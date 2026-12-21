@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import json
 from pathlib import Path
 
 from cc_formation_optimizer.config import ConfigError, load_config
@@ -33,7 +34,18 @@ from cc_formation_optimizer.guided_run import (
     run_guided,
 )
 from cc_formation_optimizer.map_export import MapExportError, export_solution_map, render_map_from_exports
+from cc_formation_optimizer.menu import PROFILS, ecrire_menu, resoudre_menu
 from cc_formation_optimizer.model_builder import build_model
+from cc_formation_optimizer.poids import (
+    ErreurPoids,
+    ecrire_poids,
+    lire_evaluation,
+    lire_menu,
+    lire_preferences,
+    poids_compatibles,
+    preferences_inverses,
+    resultat_en_dict,
+)
 from cc_formation_optimizer.parameters import build_derived_parameters
 from cc_formation_optimizer.business_postprocess import PostprocessError, postprocess_business_rules
 from cc_formation_optimizer.relaxation import export_relaxation_reports, run_relaxation_workflow
@@ -184,6 +196,53 @@ def build_parser() -> argparse.ArgumentParser:
     )
     reassign.add_argument("--output-dir", type=Path, default=Path("outputs/reaffectation"))
 
+    menu = subparsers.add_parser(
+        "menu",
+        help="Produit 3 ou 4 solutions contrastees (reference, moins de sessions, trajet, pire trajet).",
+    )
+    menu.add_argument("--config", type=Path, default=Path("config/config_ear2027.yaml"))
+    menu.add_argument(
+        "--profil",
+        action="append",
+        choices=sorted(PROFILS),
+        default=None,
+        help="Profil a resoudre (repetable). Par defaut : tous.",
+    )
+    menu.add_argument(
+        "--temps-par-etape", type=float, default=300.0, help="Limite de chaque resolution CP-SAT, en secondes."
+    )
+    menu.add_argument(
+        "--tolerance",
+        type=float,
+        default=0.0,
+        help="Marge (en %%) laissee sur le critere prioritaire a l'etape 2. 0 : ordre strict.",
+    )
+    menu.add_argument("--export", action="store_true", help="Exporte chaque solution (CSV, rapport) par profil.")
+    menu.add_argument("--map", action="store_true", help="Ajoute la carte HTML de chaque solution.")
+    menu.add_argument("--output-dir", type=Path, default=Path("outputs/menu"))
+
+    poids = subparsers.add_parser(
+        "poids",
+        help="Cherche des poids compatibles avec des preferences (comparaisons ou solution retenue).",
+    )
+    poids.add_argument("--config", type=Path, default=Path("config/config_ear2027.yaml"))
+    poids.add_argument("--menu", type=Path, default=None, help="menu.csv produit par la commande menu.")
+    poids.add_argument(
+        "--evaluation",
+        type=Path,
+        action="append",
+        default=[],
+        help="evaluation_*.json produit par evaluate (repetable), ex. la solution manuelle de juin.",
+    )
+    poids.add_argument("--preferences", type=Path, default=None, help="CSV gagnant,perdant (une comparaison par ligne).")
+    poids.add_argument(
+        "--inverse",
+        default=None,
+        metavar="SOLUTION",
+        help="Optimisation inverse : cette solution est preferee a toutes les autres.",
+    )
+    poids.add_argument("--output-dir", type=Path, default=Path("outputs/poids"))
+
     return parser
 
 
@@ -231,6 +290,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.command == "evaluate":
         return _run_evaluate(args, parser)
+
+    if args.command == "menu":
+        return _run_menu(args, parser)
+
+    if args.command == "poids":
+        return _run_poids(args, parser)
 
     if args.command == "prepare-data":
         try:
@@ -494,6 +559,7 @@ def _run_evaluate(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         config = load_config(args.config)
         communes = load_communes(config)
         travel_times = load_travel_times(config)
+        compatibilities = load_compatibilities(config)
     except (ConfigError, DataLoadingError) as exc:
         parser.exit(status=2, message=f"Erreur de chargement: {exc}. Lancer d'abord prepare-data.\n")
     if args.min_cc is not None:
@@ -511,7 +577,9 @@ def _run_evaluate(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
             rows = read_assignments(Path(path))
         except EvaluationError as exc:
             parser.exit(status=2, message=f"Erreur d'evaluation: {exc}\n")
-        result = evaluate_solution(name, rows, communes, travel_times, config, source=path)
+        result = evaluate_solution(
+            name, rows, communes, travel_times, config, source=path, compatibilities=compatibilities
+        )
         write_evaluation(result, args.output_dir)
         results.append(result)
         verdict = "realisable" if result.is_feasible else "NON realisable"
@@ -557,6 +625,79 @@ def _run_reassign(args: argparse.Namespace, parser: argparse.ArgumentParser) -> 
         print(f"Alerte : {alerte}")
     print(f"Solution : {paths['assignments']}")
     print(f"Bilan : {paths['markdown']}")
+    return 0
+
+
+def _run_menu(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """Resout les profils du menu, valide et exporte chaque solution, ecrit menu.md."""
+
+    try:
+        config = load_config(args.config)
+        communes = load_communes(config)
+        travel_times = load_travel_times(config)
+        compatibilities = load_compatibilities(config)
+        derived = build_derived_parameters(communes, travel_times, compatibilities, config)
+        resultats = resoudre_menu(
+            derived,
+            config,
+            communes,
+            profils=args.profil,
+            temps_par_etape=args.temps_par_etape,
+            tolerance_pct=args.tolerance,
+        )
+    except (ConfigError, DataLoadingError, SolutionExtractionError, ValueError) as exc:
+        parser.exit(status=2, message=f"Erreur du menu: {exc}\n")
+
+    for r in resultats:
+        if r.solution is None:
+            print(f"{r.profil.nom}: pas de solution ({r.etapes[-1].statut if r.etapes else '-'})")
+            continue
+        ind = r.indicateurs
+        print(
+            f"{r.profil.nom}: {ind['sessions']} sessions, temps moyen {ind['temps_moyen_min']} min, "
+            f"pire {ind['temps_max_min']} min, objectif {ind['objectif_pondere']}, "
+            f"validation {'OK' if r.validation_ok else 'ECHEC'}"
+        )
+        if r.erreur_validation:
+            print(f"  {r.erreur_validation}")
+        if r.validation_ok and (args.export or args.map):
+            dossier = args.output_dir / r.profil.nom
+            report = validate_solution(r.solution, r.bundle, config)
+            if args.export:
+                export_solution(r.solution, report, r.bundle, config, args.config, communes, dossier)
+            if args.map:
+                export_solution_map(r.solution, report, r.bundle, config, communes, dossier)
+    paths = ecrire_menu(resultats, args.output_dir, args.tolerance)
+    print(f"Menu: {paths['markdown']}")
+    return 0
+
+
+def _run_poids(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """Apprend des poids compatibles avec les comparaisons fournies."""
+
+    try:
+        config = load_config(args.config)
+        solutions = lire_menu(args.menu) if args.menu else {}
+        for chemin in args.evaluation:
+            nom, valeurs = lire_evaluation(chemin)
+            solutions[nom] = valeurs
+        preferences = lire_preferences(args.preferences) if args.preferences else []
+        if args.inverse:
+            preferences += preferences_inverses(args.inverse, solutions)
+        resultat = poids_compatibles(solutions, preferences)
+    except (ConfigError, ErreurPoids, OSError, KeyError) as exc:
+        parser.exit(status=2, message=f"Erreur des poids: {exc}\n")
+
+    w = config.parameters.objective_weights
+    chemin = ecrire_poids(resultat, solutions, args.output_dir, {"w_t": w.w_t, "w_e": w.w_e, "w_m": w.w_m})
+    (args.output_dir / "poids.json").write_text(
+        json.dumps(resultat_en_dict(resultat), ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    print(f"Comparaisons respectees: {len(resultat.respectees)}/{len(resultat.respectees) + len(resultat.violees)}")
+    print(f"Coherent: {'oui' if resultat.coherent else 'non'} (marge {resultat.marge})")
+    for critere, valeur in resultat.equivalents_trajet.items():
+        print(f"  1 {critere} = {valeur} minutes x CC")
+    print(f"Bilan: {chemin}")
     return 0
 
 

@@ -22,3 +22,7 @@ OR-Tools CP-SAT (D-004) : solveur de programmation par contraintes sur variables
 | UNKNOWN | arrêt sans solution, souvent la limite de temps |
 
 Seuls OPTIMAL et FEASIBLE mènent à l'extraction et à la [validation](../../docs/modele/validation.md). Trouver une solution faisable est souvent rapide ; prouver l'optimalité peut être beaucoup plus long.
+
+## Borne, écart et versions
+
+À chaque résolution, `code/optimiseur/src/cc_formation_optimizer/solver.py` relève la **borne inférieure prouvée** par CP-SAT (`BestObjectiveBound`) et l'**écart relatif** (objectif − borne) / max(1, |objectif|). Écart nul : solution prouvée optimale. Écart de 3 % en FEASIBLE : la solution est au plus 3 % au-dessus du meilleur objectif possible. Ces valeurs, le temps, les paramètres et les versions (Python, OR-Tools, paquet) sont écrits dans `statistiques_solution.json` (clé `solveur`) et dans la section « Solveur » de `rapport_solution.md` ([exports-et-carte](../../docs/outils/exports-et-carte.md)).

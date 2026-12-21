@@ -113,3 +113,50 @@ test("sessions trop nombreuses et pivot interdit signalés", () => {
 test("année Essai : aucun contrôle du nom de fichier", () => {
   assert.deepEqual(M.verifierNomFichier("mes communes 2019.xlsx", M.ESSAI), { attendu: "communes_essai.xlsx", anomalie: null });
 });
+
+test("trajets par département : ajoutés à l'index ; paire trop longue connue, pas estimée", () => {
+  const index = M.indexerTrajets(["A", "B", "C", "D"], [0, 1, 10]);
+  M.ajouterTrajets(index, ["A", "B", "C", "D"], [2, 3, 121]);
+  assert.equal(index.minutes.get("A|B"), 10);
+  assert.equal(index.minutes.get("C|D"), 121);
+  const communes = [
+    { code: "C", categorie: "TPC", population: 300, lat: 45.1, lon: 5, nom: "C" },
+    { code: "D", categorie: "TPC", population: 200, lat: 45.1, lon: 5.1, nom: "D" },
+  ];
+  const modele = M.construireModele(communes, index, REGLES, { T: 60, Q: 14, L: 1, f: 5, k: 5 });
+  // C et D sont à 8 km : l'estimation dirait 28 min, mais l'IGN a calculé 121 min.
+  assert.equal(modele.tau.has("C|D"), false);
+  assert.equal(modele.estimes.has("C|D"), false);
+});
+
+test("contrôle de la solution : règles vérifiées une à une, niveau de qualité", () => {
+  const paires = [0, 1, 10, 1, 0, 10, 2, 0, 20, 2, 1, 5, 3, 1, 15, 3, 2, 5];
+  const modele = petitModele(paires, { T: 60, Q: 3, L: 1, f: 5, k: 5 });
+  const bonne = M.reaffecter(modele, [{ id: "s1", pivot: "A", type: "PC" }, { id: "s2", pivot: "C", type: "TPC" }]);
+  const q = M.controlerSolution(modele, bonne);
+  assert.equal(q.niveau, "bonne");
+  assert.ok(q.controles.every((c) => c.ok));
+  assert.equal(q.objectif.total, bonne.objectif.total);
+  // Répartition fabriquée à la main : B (PC) en session TPC, session trop pleine.
+  const sessions = [{ id: "s2", pivot: "C", type: "TPC" }];
+  const mauvaise = {
+    sessions,
+    affectation: new Map([["A", null], ["B", "s2"], ["C", "s2"], ["D", "s2"]]),
+    objectif: null,
+  };
+  modele.params = { ...modele.params, Q: 2 };
+  const q2 = M.controlerSolution(modele, mauvaise);
+  assert.equal(q2.niveau, "a-corriger");
+  const echecs = q2.controles.filter((c) => !c.ok).map((c) => c.libelle);
+  assert.deepEqual(echecs, ["Chaque commune a une session", "Communes PC jamais en session TPC", "2 coordonnateurs au plus par session"]);
+});
+
+test("recherche locale : le score ne remonte jamais et le budget est respecté", () => {
+  const paires = [0, 1, 10, 1, 0, 10, 2, 0, 20, 2, 1, 5, 3, 1, 15, 3, 2, 5];
+  const modele = petitModele(paires, { T: 60, Q: 3, L: 1, f: 5, k: 5 });
+  const { recherche } = M.proposerSessions(modele, { maxEvaluations: 5 });
+  assert.ok(recherche.evaluations <= 5);
+  assert.ok(recherche.scoreFinal <= recherche.scoreDepart);
+  const sans = M.proposerSessions(modele, { maxEvaluations: 0 });
+  assert.equal(sans.recherche.evaluations, 0);
+});

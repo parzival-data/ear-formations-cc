@@ -11,4 +11,6 @@ Après résolution, `code/optimiseur/src/cc_formation_optimizer/solution_extract
 
 **Règle d'or** : solution exploitable = statut solveur OPTIMAL ou FEASIBLE + solution extraite + validation OK. Aucun export n'est produit si la validation échoue ([exports-et-carte](../../docs/outils/exports-et-carte.md)).
 
+Les solutions venues d'ailleurs (heuristiques, solution manuelle) sont contrôlées par `code/optimiseur/src/cc_formation_optimizer/evaluation.py` (commande `evaluate`, [methodes-de-resolution](../../docs/outils/methodes-de-resolution.md)) avec les mêmes règles, plus celles que le CP-SAT garantit par construction : trajet présent dans la matrice (D-008), au plus `M_PC` ou `M_TPC` sessions par pivot, un seul pivot et un seul type par session.
+
 La validation algorithmique ne remplace pas la revue métier des alertes ([surcouche-metier](../../docs/modele/surcouche-metier.md), [limites-du-modele](../../docs/modele/limites-du-modele.md)).

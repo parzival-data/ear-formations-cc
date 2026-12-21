@@ -80,3 +80,24 @@ def _config_with_zero_budgets(tmp_path: Path):
     path = tmp_path / "zero_budgets.yaml"
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
     return load_config(path)
+
+
+def test_solver_exports_bound_gap_and_versions() -> None:
+    config = load_config(FIXTURES / "config_minimal.yaml")
+    result = solve_model(build_model(_small_feasible_derived(config), config), config)
+
+    assert result.best_bound is not None
+    assert result.best_bound <= result.objective_value + 1e-6
+    assert result.gap is not None and result.gap >= 0
+    if result.status == "OPTIMAL":
+        assert result.gap < 1e-6
+    assert set(result.info["versions"]) == {"python", "ortools", "cc_formation_optimizer"}
+    assert result.info["borne_inferieure"] == result.best_bound
+
+
+def test_relative_gap_is_relative_and_never_negative() -> None:
+    from cc_formation_optimizer.solver import relative_gap
+
+    assert relative_gap(200.0, 150.0) == 0.25
+    assert relative_gap(100.0, 101.0) == 0.0
+    assert relative_gap(0.0, 0.0) == 0.0

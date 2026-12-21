@@ -77,3 +77,29 @@ def _small_feasible_derived(config):
         TravelTime("002", "002", 0),
     ]
     return build_derived_parameters(communes, travel_times, [], config)
+
+
+def test_each_commune_constraint_holds_exactly_its_own_assignment_variables() -> None:
+    """C-01 et C-03 lisent les x indexés par commune / slot : rien d'oublié, rien en trop."""
+
+    config = load_config(FIXTURES / "config_minimal.yaml")
+    derived = _small_feasible_derived(config)
+
+    bundle = build_model(derived, config)
+    proto = bundle.model.Proto()
+    names = {index: var.name for index, var in enumerate(proto.variables)}
+    linear_names = [
+        sorted(names[v] for v in constraint.linear.vars)
+        for constraint in proto.constraints
+        if len(constraint.linear.vars) > 0
+    ]
+
+    for commune_id in derived.C:
+        expected = sorted(var.Name() for (i, _, _), var in bundle.x.items() if i == commune_id)
+        assert expected in linear_names
+    for pivot_id, slot_index in bundle.y:
+        expected = sorted(
+            [var.Name() for (_, j, m), var in bundle.x.items() if (j, m) == (pivot_id, slot_index)]
+            + [bundle.y[(pivot_id, slot_index)].Name()]
+        )
+        assert expected in linear_names
