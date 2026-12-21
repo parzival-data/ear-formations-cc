@@ -1,0 +1,23 @@
+# Relais du calcul en ligne (D-042). Déploiement : voir README.md.
+# Aucune adresse e-mail ni aucun secret ici : ce fichier part aussi dans le dépôt public.
+name = "ear-relais"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+# Pas d'adresses de prévisualisation : elles échapperaient à Cloudflare Access.
+preview_urls = false
+
+[vars]
+# À remplacer par le nom d'équipe Zero Trust (Zero Trust > Réglages > Domaine de l'équipe).
+ACCESS_EQUIPE = "https://NOM-EQUIPE.cloudflareaccess.com"
+GITHUB_DEPOT = "parzival-data/stage-insee-1a-formation-cc-ear-2027"
+GITHUB_WORKFLOW = "calcul-en-ligne.yml"
+GITHUB_BRANCHE = "main"
+LIMITE_JOUR = "4"
+
+# Secrets (wrangler secret put NOM) : ACCESS_AUD, AUTORISES, GITHUB_JETON, RELAIS_SECRET.
+
+[[kv_namespaces]]
+binding = "DONNEES"
+# À remplacer par l'identifiant donné par : npx wrangler kv namespace create DONNEES
+id = "IDENTIFIANT-KV"

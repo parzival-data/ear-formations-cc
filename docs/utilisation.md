@@ -60,6 +60,6 @@ Résultats dans `campagnes/trajets/region/cache_DD.csv` (un fichier par départe
 ## 3. Mettre à jour les données de la page
 
 ```bash
-python3 outils/web/construire_donnees.py   # web/donnees/*.json depuis le cache et le référentiel
+python3 outils/web/construire_donnees.py   # web/donnees/ (communes, règles, trajets/DD.json) depuis le cache et le référentiel
 node --test web/tests/moteur.test.js        # tests du moteur de la page
 ```

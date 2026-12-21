@@ -56,6 +56,13 @@ METHODES = [
         "jusqu'à plusieurs fois 20 min",
     ),
     Methode(
+        "menu",
+        "Modèle exact",
+        "Menu de 4 solutions contrastées (référence, moins de sessions, trajet total minimal, "
+        "pire trajet minimal), à présenter au SES. --temps = limite de chaque étape.",
+        "jusqu'à 7 étapes × 5 min par défaut (--temps)",
+    ),
+    Methode(
         "mini-test",
         "Modèle exact",
         "CP-SAT sur une instance de 2 communes : vérifie l'installation.",
@@ -202,6 +209,8 @@ def main(argv: list[str] | None = None) -> int:
     sortie = SORTIES / methode.nom
     if methode.nom == "mini-test":
         return mini_test(sortie)
+    if methode.nom == "menu":
+        return lancer_menu(args, sortie)
     solution = LANCEURS[methode.nom](args, sortie)
     if solution is None:
         return 1
@@ -300,8 +309,37 @@ def mini_test(sortie: Path) -> int:
     config = "tests/fixtures/config_minimal.yaml"
     if not optimiseur("solve", "--config", config, "--export", "--output-dir", str(sortie)):
         return 1
-    print("Mini-test réussi : OR-Tools et le modèle fonctionnent.")
+    menu = ["menu", "--config", config, "--temps-par-etape", "10", "--output-dir", str(sortie / "menu")]
+    if not optimiseur(*menu):
+        return 1
+    print("Mini-test réussi : OR-Tools, le modèle et le menu fonctionnent.")
     return 0
+
+
+def lancer_menu(args: argparse.Namespace, sortie: Path) -> int:
+    """Menu de solutions contrastées (02-modele/menu-de-solutions.md), puis évaluation commune."""
+
+    if preparer(diagonales=not args.sans_diagonales) != 0:
+        return 1
+    config = OPTIMISEUR / "config" / "config_ear2027.yaml"
+    if args.coeurs:
+        config = _config_temporaire(config, None, args.coeurs)
+    options = ["menu", "--config", str(config), "--export", "--map", "--output-dir", str(sortie)]
+    options += ["--temps-par-etape", str(args.temps or 300)]
+    if not optimiseur(*options):
+        return 1
+    return evaluer(solutions_menu(), sortie / "evaluation")
+
+
+def solutions_menu() -> dict[str, Path]:
+    """Solutions déjà produites par le menu, nommées menu-<profil>."""
+
+    dossier = SORTIES / "menu"
+    if not dossier.exists():
+        return {}
+    return {
+        f"menu-{f.parent.parent.name}": f for f in sorted(dossier.glob("*/solutions/communes_affectees.csv"))
+    }
 
 
 def _heuristique(args: argparse.Namespace) -> list[str]:
@@ -438,11 +476,12 @@ def solution_existante(nom: str) -> Path | None:
 def comparer(min_cc: int | None = None) -> int:
     solutions: dict[str, Path] = {}
     for m in METHODES:
-        if m.nom == "mini-test":
+        if m.nom in ("mini-test", "menu"):
             continue
         fichier = solution_existante(m.nom)
         if fichier:
             solutions[m.nom] = fichier
+    solutions.update(solutions_menu())
     print("Solutions comparées : " + ", ".join(solutions))
     return evaluer(solutions, SORTIES / "comparaison", min_cc)
 

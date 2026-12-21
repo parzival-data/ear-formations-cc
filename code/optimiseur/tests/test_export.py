@@ -60,3 +60,18 @@ def test_export_refuses_invalid_validation_report(tmp_path: Path, valid_solution
 
     assert not (tmp_path / "solutions").exists()
     assert not (tmp_path / "reports").exists()
+
+
+def test_export_reports_solver_bound_gap_and_versions(tmp_path: Path, valid_solution_bundle) -> None:
+    config_path, config, bundle, solution, report, communes = valid_solution_bundle
+
+    result = export_solution(solution, report, bundle, config, config_path, communes, tmp_path)
+    payload = json.loads(result.statistics_json.read_text(encoding="utf-8"))
+    solveur = payload["solveur"]
+
+    assert solveur["borne_inferieure"] is not None
+    assert solveur["borne_inferieure"] <= solveur["objectif"] + 1e-6
+    assert 0 <= solveur["ecart_relatif"] <= 1
+    assert solveur["versions"]["ortools"] != "inconnue"
+    markdown = result.report_markdown.read_text(encoding="utf-8")
+    assert "## Solveur" in markdown and "Borne inferieure prouvee" in markdown

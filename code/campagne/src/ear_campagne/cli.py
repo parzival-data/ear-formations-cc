@@ -115,8 +115,7 @@ def commande_trajets_region(args: argparse.Namespace) -> int:
     precalculer(racine_depot(), departements, rayon_km=args.rayon_km, pop_min_lieu=args.pop_min_lieu,
                 max_paires=args.max_paires, hors_ligne=args.hors_ligne, compter=args.compter,
                 recalculer=tuple(c.strip() for c in (args.recalculer or "").split(",") if c.strip()),
-                avant=args.avant,
-                origines=tuple(d.strip() for d in (args.origines or "").split(",") if d.strip()))
+                avant=args.avant)
     return 0
 
 
@@ -169,8 +168,6 @@ def construire_parseur() -> argparse.ArgumentParser:
                         help="Recalculer tous les trajets de ces communes (ex. 38185,69123), même en cache")
     region.add_argument("--avant", metavar="AAAA-MM-JJ",
                         help="Recalculer aussi les trajets calculés avant cette date")
-    region.add_argument("--origines", metavar="DD,DD",
-                        help="Ne calculer que les trajets au départ de ces départements, dans cet ordre")
     region.set_defaults(fonction=commande_trajets_region)
     return parseur
 

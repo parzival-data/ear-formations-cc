@@ -2,7 +2,7 @@ from pathlib import Path
 
 from cc_formation_optimizer.cli import main
 from cc_formation_optimizer.config import load_config
-from cc_formation_optimizer.domain import Commune, TravelTime
+from cc_formation_optimizer.domain import Commune, Compatibility, TravelTime
 from cc_formation_optimizer.evaluation import AssignmentRow, evaluate_solution, read_assignments
 
 CONFIG = Path("tests/fixtures/config_minimal.yaml")
@@ -89,3 +89,84 @@ def test_cli_evaluate_min_cc_overrides_l(tmp_path, capsys):
     assert main(args + ["--output-dir", str(tmp_path / "b"), "--min-cc", "3"]) == 0
     assert "essai: realisable" in capsys.readouterr().out
     assert "L = 3" in (tmp_path / "b" / "comparaison.md").read_text(encoding="utf-8")
+
+
+# --- Alignement sur le modèle CP-SAT ---------------------------------------
+
+COMMUNES_3 = COMMUNES + [Commune("003", "Autre PC", 3000, "PC", "Est", 1200)]
+TIMES_3 = TIMES + [
+    TravelTime("003", "003", 0),
+    TravelTime("003", "001", 20),
+    TravelTime("001", "003", 20),
+]
+
+
+def test_off_matrix_trip_is_a_violation_even_with_file_minutes():
+    config = load_config(CONFIG)
+    # 003 -> 002 absent de la matrice : interdit par le modèle (a_ij = 0),
+    # même si le fichier donne un temps.
+    rows = [
+        AssignmentRow("001", "s1", "001"),
+        AssignmentRow("002", "s1", "001"),
+        AssignmentRow("003", "s2", "002", file_minutes=15),
+    ]
+    times = [t for t in TIMES_3 if (t.origin_id, t.destination_id) != ("003", "002")]
+    result = evaluate_solution("test", rows, COMMUNES_3, times, config)
+    assert not result.is_feasible
+    assert result.violations["D-008 trajet absent de la matrice"] == 1
+    assert result.details["temps_hors_matrice"] == ["003"]
+    # Le temps du fichier sert aux indicateurs, pas à l'objectif.
+    assert result.indicators["temps_max_min"] == 35
+    assert result.objective["trajet_minutes_x_cc"] == 35
+
+
+def test_trip_over_t_is_labelled_d008():
+    config = load_config(CONFIG)  # T = 90
+    times = [t if (t.origin_id, t.destination_id) != ("002", "001") else TravelTime("002", "001", 95) for t in TIMES]
+    rows = [AssignmentRow("001", "s1", "001"), AssignmentRow("002", "s1", "001")]
+    result = evaluate_solution("test", rows, COMMUNES, times, config)
+    assert result.violations["D-008 trajet au-delà de T"] == 1
+
+
+def test_constraint_labels_match_the_model_note():
+    config = load_config(CONFIG)
+    rows = [AssignmentRow("001", "s1", "001"), AssignmentRow("002", "s1", "001")]
+    labels = set(evaluate_solution("test", rows, COMMUNES, TIMES, config).violations)
+    assert "C-03 remplissage sous L" in labels
+    assert "C-05 budget PC f dépassé" in labels
+    assert "C-06 budget TPC k dépassé" in labels
+    assert not any(label.startswith("C-04") for label in labels)
+
+
+def test_more_sessions_than_pivot_slots_is_a_violation():
+    config = load_config(CONFIG)  # M_TPC = 1
+    rows = [
+        AssignmentRow("001", "a", "001"),
+        AssignmentRow("002", "b", "002", session_type="TPC"),
+        AssignmentRow("003", "c", "002", session_type="PC"),
+    ]
+    times = TIMES_3 + [TravelTime("003", "002", 25)]
+    result = evaluate_solution("test", rows, COMMUNES_3, times, config)
+    assert result.violations["M_j slots du pivot dépassés"] == 1
+    assert result.details["pivots_au_dela_de_M_j"] == ["002"]
+
+
+def test_forbidden_compatibility_is_a_violation():
+    config = load_config(CONFIG)
+    rows = [AssignmentRow("001", "s1", "001"), AssignmentRow("002", "s1", "001")]
+    forbidden = [Compatibility("002", "001", 0)]
+    result = evaluate_solution("test", rows, COMMUNES, TIMES, config, compatibilities=forbidden)
+    assert result.violations["b_ij compatibilité interdite"] == 1
+    allowed = [Compatibility("002", "001", 1)]
+    assert evaluate_solution("test", rows, COMMUNES, TIMES, config, compatibilities=allowed).is_feasible
+
+
+def test_session_with_two_pivots_or_two_types_is_flagged():
+    config = load_config(CONFIG)
+    rows = [
+        AssignmentRow("001", "s1", "001", session_type="PC"),
+        AssignmentRow("002", "s1", "002", session_type="TPC"),
+    ]
+    result = evaluate_solution("test", rows, COMMUNES, TIMES, config)
+    assert result.violations["session à plusieurs pivots"] == 1
+    assert result.violations["type de session incohérent"] == 1
