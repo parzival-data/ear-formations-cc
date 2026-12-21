@@ -73,15 +73,16 @@ def build_model(derived: DerivedParameters, config: OptimizerConfig) -> ModelBun
     z = {slot_key: model.NewBoolVar(f"z[{slot_key[0]},{slot_key[1]}]") for slot_key in slot_keys}
     d = {slot_key: model.NewIntVar(0, config.parameters.Q, f"d[{slot_key[0]},{slot_key[1]}]") for slot_key in slot_keys}
     x = _create_assignment_variables(model, derived)
+    x_by_commune, x_by_slot = _index_assignments(x)
 
-    _add_unique_assignment_constraints(model, derived, x)
+    _add_unique_assignment_constraints(model, derived, x_by_commune)
     _add_opening_constraints(model, x, y)
-    _add_capacity_constraints(model, derived, config, x, y, slot_keys)
+    _add_capacity_constraints(model, derived, config, x_by_slot, y, slot_keys)
     _add_z_y_consistency_constraints(model, y, z)
     _add_budget_constraints(model, config, y, z, slot_keys)
     _add_pc_pivot_order_constraints(model, derived, y)
     _add_pc_to_tpc_asymmetry_constraints(model, derived, x, z)
-    _add_mixing_constraints(model, derived, config, x, z, d, slot_keys)
+    _add_mixing_constraints(model, derived, config, x_by_slot, z, d, slot_keys)
 
     objective_terms = _build_objective_terms(derived, config, x, y, z, d, slot_keys)
     model.Minimize(
@@ -116,14 +117,35 @@ def _create_assignment_variables(
     return x
 
 
+def _index_assignments(
+    x: dict[AssignmentKey, cp_model.IntVar],
+) -> tuple[dict[str, list[tuple[AssignmentKey, cp_model.IntVar]]], dict[SlotKey, list[tuple[AssignmentKey, cp_model.IntVar]]]]:
+    """Regroupe les variables ``x`` par commune et par slot, dans l'ordre de ``x``.
+
+    Les contraintes C-01, C-03 et C-09 parcouraient toutes les variables ``x``
+    pour chaque commune ou chaque slot (cout quadratique : 150 s de
+    construction sur les donnees reelles). Avec cet index, chaque contrainte
+    ne lit que ses propres termes ; l'ordre des termes est inchange, donc le
+    modele produit est identique.
+    """
+
+    by_commune: dict[str, list[tuple[AssignmentKey, cp_model.IntVar]]] = {}
+    by_slot: dict[SlotKey, list[tuple[AssignmentKey, cp_model.IntVar]]] = {}
+    for key, variable in x.items():
+        commune_id, pivot_id, slot_index = key
+        by_commune.setdefault(commune_id, []).append((key, variable))
+        by_slot.setdefault((pivot_id, slot_index), []).append((key, variable))
+    return by_commune, by_slot
+
+
 def _add_unique_assignment_constraints(
     model: cp_model.CpModel,
     derived: DerivedParameters,
-    x: dict[AssignmentKey, cp_model.IntVar],
+    x_by_commune: dict[str, list[tuple[AssignmentKey, cp_model.IntVar]]],
 ) -> None:
     # (1) Chaque commune est affectee exactement une fois.
     for commune_id in derived.C:
-        model.Add(sum(var for (i, _, _), var in x.items() if i == commune_id) == 1)
+        model.Add(sum(var for _, var in x_by_commune.get(commune_id, ())) == 1)
 
 
 def _add_opening_constraints(
@@ -140,7 +162,7 @@ def _add_capacity_constraints(
     model: cp_model.CpModel,
     derived: DerivedParameters,
     config: OptimizerConfig,
-    x: dict[AssignmentKey, cp_model.IntVar],
+    x_by_slot: dict[SlotKey, list[tuple[AssignmentKey, cp_model.IntVar]]],
     y: dict[SlotKey, cp_model.IntVar],
     slot_keys: tuple[SlotKey, ...],
 ) -> None:
@@ -148,8 +170,7 @@ def _add_capacity_constraints(
     for pivot_id, slot_index in slot_keys:
         load = sum(
             derived.q_i[commune_id] * variable
-            for (commune_id, j, m), variable in x.items()
-            if j == pivot_id and m == slot_index
+            for (commune_id, _, _), variable in x_by_slot.get((pivot_id, slot_index), ())
         )
         model.Add(load >= config.parameters.L * y[(pivot_id, slot_index)])
         model.Add(load <= config.parameters.Q * y[(pivot_id, slot_index)])
@@ -196,8 +217,9 @@ def _add_pc_to_tpc_asymmetry_constraints(
     z: dict[SlotKey, cp_model.IntVar],
 ) -> None:
     # (8) Une commune PC ne peut jamais etre affectee a une formation TPC.
+    pc_communes = set(derived.P)
     for (commune_id, pivot_id, slot_index), variable in x.items():
-        if commune_id in derived.P:
+        if commune_id in pc_communes:
             model.Add(variable <= 1 - z[(pivot_id, slot_index)])
 
 
@@ -205,17 +227,18 @@ def _add_mixing_constraints(
     model: cp_model.CpModel,
     derived: DerivedParameters,
     config: OptimizerConfig,
-    x: dict[AssignmentKey, cp_model.IntVar],
+    x_by_slot: dict[SlotKey, list[tuple[AssignmentKey, cp_model.IntVar]]],
     z: dict[SlotKey, cp_model.IntVar],
     d: dict[SlotKey, cp_model.IntVar],
     slot_keys: tuple[SlotKey, ...],
 ) -> None:
     # (9) Mixite residuelle : TPC placees dans une formation de type PC.
+    tpc_communes = set(derived.T)
     for pivot_id, slot_index in slot_keys:
         tpc_load = sum(
             derived.q_i[commune_id] * variable
-            for (commune_id, j, m), variable in x.items()
-            if commune_id in derived.T and j == pivot_id and m == slot_index
+            for (commune_id, _, _), variable in x_by_slot.get((pivot_id, slot_index), ())
+            if commune_id in tpc_communes
         )
         model.Add(d[(pivot_id, slot_index)] >= tpc_load - config.parameters.Q * z[(pivot_id, slot_index)])
 

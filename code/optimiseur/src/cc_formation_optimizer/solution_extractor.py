@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from statistics import mean
+from typing import Any
 
 from cc_formation_optimizer.config import OptimizerConfig
 from cc_formation_optimizer.domain import Commune
@@ -156,12 +157,16 @@ class ExtractedSolution:
         Affectations de communes aux sessions ouvertes.
     objective : ObjectiveBreakdown
         Composantes d'objectif recalculees.
+    solver_info : dict[str, Any]
+        Borne, ecart, temps, parametres et versions du solveur
+        (``SolveResult.info``).
     """
 
     status: str
     sessions: tuple[OpenSession, ...]
     assignments: tuple[CommuneAssignment, ...]
     objective: ObjectiveBreakdown
+    solver_info: dict[str, Any] = field(default_factory=dict)
 
 
 def extract_solution(
@@ -226,6 +231,7 @@ def extract_solution(
         sessions=sessions,
         assignments=assignments,
         objective=objective,
+        solver_info=dict(solver_result.info),
     )
 
 

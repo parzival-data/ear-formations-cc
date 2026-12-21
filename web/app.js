@@ -10,11 +10,19 @@
   const COULEURS = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22"];
 
   const etat = {
-    referentiel: new Map(), trajets: null, regles: null,
+    referentiel: new Map(), trajets: null, regles: null, codesTrajets: [], infoTrajets: null, departementsCharges: new Set(),
+    objectifAuto: null, recherche: null,
     nomFichier: "", annee: null, communes: [], params: {}, sessions: [], modele: null, resultat: null, compteur: 0,
   };
   let carte = null;
   let calque = null;
+  let recadrer = true; // recadrer la carte au prochain affichage (nouveau fichier seulement)
+  const BOUTONS_RESULTAT = ["telecharger-repartition", "telecharger-carte", "telecharger-envoi", "ecrire-mail"];
+
+  /** Téléchargements et envoi possibles seulement quand une répartition à jour est affichée. */
+  function boutonsResultat(actifs) {
+    for (const id of BOUTONS_RESULTAT) $(id).disabled = !actifs;
+  }
 
   function echapper(texte) {
     return String(texte).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -30,11 +38,54 @@
       if (!r.ok) throw new Error(`donnees/${nom} : ${r.status}`);
       return r.json();
     });
-    const [communes, trajets, regles] = await Promise.all(["communes.json", "trajets.json", "regles.json"].map(lire));
+    const [communes, info, regles] = await Promise.all(["communes.json", "trajets/index.json", "regles.json"].map(lire));
     for (const c of communes) etat.referentiel.set(c.code, c);
-    etat.trajets = M.indexerTrajets(communes.map((c) => c.code), trajets.paires);
+    // Les trajets d'un département ne sont chargés qu'au dépôt d'un fichier qui en a besoin.
+    etat.codesTrajets = communes.map((c) => c.code);
+    etat.trajets = M.indexerTrajets(etat.codesTrajets, []);
+    etat.infoTrajets = info;
     etat.regles = regles;
     etat.params = { ...regles.defauts };
+    afficherInfoTrajets();
+  }
+
+  function dateFr(iso) {
+    return iso ? new Date(iso + "T12:00:00").toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) : "?";
+  }
+
+  /** Date de mise à jour des temps de trajet IGN, affichée dès l'ouverture de la page. */
+  function afficherInfoTrajets() {
+    const info = etat.infoTrajets;
+    const deps = Object.keys(info.departements).sort();
+    const regionaux = deps.filter((d) => info.departements[d].precalcul_regional);
+    const periode = info.date_min === info.date_max ? `le ${dateFr(info.date_max)}` : `entre le ${dateFr(info.date_min)} et le ${dateFr(info.date_max)}`;
+    $("info-trajets").textContent =
+      `Temps de trajet : ${info.paires.toLocaleString("fr-FR")} trajets calculés par l'IGN ${periode}` +
+      ` (départements ${deps.join(", ")}${regionaux.length ? ` ; précalcul complet pour ${regionaux.join(", ")}` : ""}).` +
+      ` Un trajet absent est estimé à partir de la distance (écart moyen d'environ ${Math.round(etat.regles.estimation.erreur_moyenne_min)} min).`;
+  }
+
+  /** Charge les trajets IGN des départements du fichier ; sinon, repli sur l'estimation. */
+  async function chargerTrajets(communes) {
+    const info = etat.infoTrajets;
+    const departements = [...new Set(communes.map((c) => M.departementDuCode(c.code)))].sort();
+    const anomalies = [];
+    const sans = departements.filter((d) => !info.departements[d]);
+    if (sans.length) {
+      anomalies.push({ message: `pas de temps de trajet IGN pour le département ${sans.join(", ")} : trajets estimés à partir de la distance`, ligne: null, bloquante: false });
+    }
+    await Promise.all(departements.filter((d) => info.departements[d] && !etat.departementsCharges.has(d)).map(async (d) => {
+      try {
+        const r = await fetch(`donnees/trajets/${d}.json`);
+        if (!r.ok) throw new Error(`réponse ${r.status}`);
+        M.ajouterTrajets(etat.trajets, etat.codesTrajets, (await r.json()).paires);
+        etat.departementsCharges.add(d);
+      } catch (e) {
+        anomalies.push({ message: `temps de trajet du département ${d} illisibles (${e.message}) : trajets estimés à partir de la distance`, ligne: null, bloquante: false });
+      }
+    }));
+    const vieux = departements.filter((d) => info.departements[d]).map((d) => info.departements[d].date_max).sort()[0];
+    return { anomalies, vieux };
   }
 
   // ------------------------------------------------------------ étape 1
@@ -116,6 +167,7 @@
     const zone = $("resultat-controle");
     zone.innerHTML = messages([["ok", `Lecture de ${fichier.name}…`]]);
     ["etape-sessions", "etape-envoi"].forEach((id) => ($(id).hidden = true));
+    etape(1);
     const annee = $("annee").value === M.ESSAI ? M.ESSAI : Number($("annee").value);
     let anomalies = [];
     let communes = [];
@@ -132,6 +184,7 @@
         const enrichi = M.enrichir(controle.communes, etat.referentiel);
         anomalies = anomalies.concat(enrichi.anomalies);
         communes = enrichi.communes;
+        if (!anomalies.some((a) => a.bloquante)) anomalies = anomalies.concat((await chargerTrajets(communes)).anomalies);
       }
     } catch (e) {
       anomalies.push({ message: `fichier illisible : ${e.message}`, ligne: null, bloquante: true });
@@ -148,9 +201,12 @@
     zone.innerHTML = messages([["ok", `Fichier accepté : ${communes.length} communes (${pc} PC, ${communes.length - pc} TPC).` +
       (api ? ` Population prise sur geo.api.gouv.fr pour ${api} commune(s).` : "")]].concat(liste));
     Object.assign(etat, { communes, annee, nomFichier: attendu });
+    recadrer = true;
     remplirListeCommunes();
     $("noms-fichiers").textContent = `(${nomCommunesCsv()} et ${nomRepartition()})`;
     ["etape-sessions", "etape-envoi"].forEach((id) => ($(id).hidden = false));
+    etape(2);
+    $("etape-sessions").scrollIntoView({ behavior: "smooth", block: "start" });
     proposer();
   }
 
@@ -163,6 +219,7 @@
       $(`param-${cle}`).addEventListener("change", (e) => {
         const valeur = parseInt(e.target.value, 10);
         if (!(valeur > 0)) { e.target.value = etat.params[cle]; return; }
+        if (valeur === etat.params[cle]) return;
         etat.params[cle] = valeur;
         proposer();
       });
@@ -171,24 +228,82 @@
 
   // ------------------------------------------------------------ étape 2
 
+  /** Étape en cours dans la barre du haut. */
+  function etape(n) {
+    for (let i = 1; i <= 3; i++) {
+      const li = $(`nav-${i}`);
+      li.classList.toggle("active", i === n);
+      li.classList.toggle("faite", i < n);
+      if (i === n) li.setAttribute("aria-current", "step");
+      else li.removeAttribute("aria-current");
+    }
+  }
+
+  let fil = null;
+  let numeroCalcul = 0;
+  let calculEnCours = false;
+
+  /** Proposition dans un fil à part (calcul.js) ; dans la page elle-même si le navigateur le refuse. */
+  function calculerProposition(numero) {
+    const donnees = { communes: etat.communes, minutes: etat.trajets.minutes, regles: etat.regles, params: { ...etat.params } };
+    const dansLaPage = () => new Promise((ok) => setTimeout(() => {
+      const p = M.proposerSessions(M.construireModele(donnees.communes, etat.trajets, donnees.regles, donnees.params));
+      ok({ sessions: p.sessions, recherche: p.recherche });
+    }, 30));
+    // Un calcul encore en cours est devenu inutile (règles changées) : on l'arrête au lieu d'attendre sa fin.
+    if (fil && calculEnCours) { fil.terminate(); fil = null; }
+    try {
+      if (!fil) fil = new Worker("calcul.js?v=20261221");
+    } catch (e) {
+      return dansLaPage();
+    }
+    calculEnCours = true;
+    return new Promise((ok, echec) => {
+      fil.onmessage = (e) => {
+        if (numero !== numeroCalcul) return;
+        calculEnCours = false;
+        if (e.data.erreur) echec(new Error(e.data.erreur));
+        else ok(e.data);
+      };
+      fil.onerror = (e) => {
+        e.preventDefault();
+        calculEnCours = false;
+        fil.terminate();
+        fil = null;
+        dansLaPage().then(ok, echec);
+      };
+      fil.postMessage(donnees);
+    });
+  }
+
   /** Choix automatique des lieux de formation (liste nouvelle, sans répartition antérieure). */
   function proposer() {
-    $("bilan").innerHTML = `<p class="attente">Calcul de la répartition en cours (quelques secondes)…</p>`;
+    const numero = ++numeroCalcul;
+    // Hauteur gardée pendant le calcul : les boutons ne sautent pas sous le pointeur.
+    $("bilan").style.minHeight = `${$("bilan").offsetHeight}px`;
+    $("bilan").innerHTML = `<p class="attente" role="status">Recherche des meilleurs lieux de formation… (quelques secondes)</p>`;
+    $("annonce").textContent = "";
+    boutonsResultat(false);
     $("sessions").innerHTML = "";
     if (calque) calque.remove();
-    // Laisse le navigateur afficher le message avant le calcul.
-    setTimeout(() => {
-      try {
+    $("reproposer").disabled = true;
+    calculerProposition(numero)
+      .then((proposition) => {
+        if (numero !== numeroCalcul) return; // un calcul plus récent a été lancé
         etat.modele = M.construireModele(etat.communes, etat.trajets, etat.regles, etat.params);
-        const proposition = M.proposerSessions(etat.modele);
         etat.sessions = proposition.sessions.map((s) => ({ ...s }));
-        etat.resultat = proposition.resultat;
+        etat.resultat = M.reaffecter(etat.modele, etat.sessions);
+        etat.recherche = proposition.recherche;
+        etat.objectifAuto = etat.resultat.objectif.total;
         afficherResultat();
-      } catch (e) {
+      })
+      .catch((e) => {
+        if (numero !== numeroCalcul) return;
         etat.resultat = null;
         $("bilan").innerHTML = messages([["erreur", `Répartition impossible : ${e.message}`]]);
-      }
-    }, 30);
+        $("bilan").style.minHeight = "";
+      })
+      .finally(() => { if (numero === numeroCalcul) $("reproposer").disabled = false; });
   }
 
   function remplirListeCommunes() {
@@ -219,7 +334,9 @@
     if (!etat.sessions.length) {
       $("bilan").innerHTML = messages([["erreur", "Aucune session : ajoutez au moins une session."]]);
       $("sessions").innerHTML = "";
+      if (calque) calque.remove();
       etat.resultat = null;
+      boutonsResultat(false);
       return;
     }
     etat.resultat = M.reaffecter(etat.modele, etat.sessions);
@@ -252,8 +369,8 @@
       tuile(`${nPC} / ${params.f}`, "sessions PC (maximum)"),
       tuile(`${nTPC} / ${params.k}`, "sessions TPC (maximum)"),
       tuile(s.cc, "coordonnateurs affectés"),
-      tuile(`${s.moyen.toFixed(1)} min`, "trajet moyen"),
-      tuile(`${s.max} min`, "trajet le plus long"),
+      tuile(`${virgule(s.moyen)}<small> min</small>`, "trajet moyen"),
+      tuile(`${s.max}<small> min</small>`, "trajet le plus long"),
       tuile(s.nonAffectees.length, "communes sans session"),
     ].join("")}</div>`;
     const liste = [];
@@ -263,9 +380,61 @@
     for (const a of resultat.alertes) liste.push(["alerte", a]);
     if (s.estimes) liste.push(["alerte", `${s.estimes} trajet(s) estimé(s) à partir de la distance (absents du cache) : le calcul définitif utilisera l'IGN.`]);
     html += messages(liste);
+    html += blocQualite();
     $("bilan").innerHTML = html;
+    $("bilan").style.minHeight = "";
+    etat.couleurs = attribuerCouleurs(resultat.sessions);
+    $("annonce").textContent = `Répartition prête : ${resultat.sessions.length} sessions, trajet moyen ${virgule(s.moyen)} min, ` +
+      `${s.nonAffectees.length} commune(s) sans session. Qualité : ${NIVEAUX[etat.qualite.niveau][1]}.`;
+    boutonsResultat(true);
     afficherSessions();
     afficherCarte();
+  }
+
+  const NIVEAUX = {
+    bonne: ["ok", "Bonne base de travail", "Toutes les règles sont respectées et les trajets viennent surtout de l'IGN."],
+    "a-verifier": ["alerte", "À vérifier", "Les règles strictes sont respectées, mais un point mérite un coup d'œil (voir ci-dessous)."],
+    "a-corriger": ["erreur", "À corriger", "Au moins une règle stricte n'est pas respectée : ajoutez ou déplacez des sessions."],
+  };
+
+  function virgule(x) {
+    return x.toFixed(1).replace(".", ",");
+  }
+
+  function pourcent(x) {
+    return `${Math.round(x * 100)} %`;
+  }
+
+  /** Indicateur de qualité : contrôle indépendant de la répartition affichée (moteur.controlerSolution). */
+  function blocQualite() {
+    const q = M.controlerSolution(etat.modele, etat.resultat);
+    etat.qualite = q;
+    const [classe, titre, phrase] = NIVEAUX[q.niveau];
+    const i = q.indicateurs;
+    const reperes = [
+      `${pourcent(i.part30)} des coordonnateurs à 30 min ou moins`,
+      `sessions remplies à ${pourcent(i.remplissage)} en moyenne`,
+      `${pourcent(1 - i.partEstimee)} des trajets utilisés calculés par l'IGN`,
+    ];
+    const auto = etat.objectifAuto;
+    const total = q.objectif.total;
+    let comparaison = "";
+    if (auto && Math.abs(total - auto) > 0.5) {
+      const ecart = (total / auto - 1) * 100;
+      comparaison = `<p>Vos modifications ${ecart > 0 ? "dégradent" : "améliorent"} la répartition de ${virgule(Math.abs(ecart))} % par rapport à la proposition automatique (score ${Math.round(total).toLocaleString("fr-FR")} contre ${Math.round(auto).toLocaleString("fr-FR")}, plus bas = mieux).</p>`;
+    } else if (etat.recherche) {
+      const r = etat.recherche;
+      const gain = r.objectifDepart > 0 ? (1 - r.objectifFinal / r.objectifDepart) * 100 : 0;
+      comparaison = `<p>La page a essayé ${r.evaluations} variantes de la première répartition et en a retenu ${r.acceptes}` +
+        (gain > 0.05 ? ` : score amélioré de ${virgule(gain)} %.</p>` : ".</p>");
+    }
+    const lignes = q.controles.map((c) => `<li class="${c.ok ? "ok" : c.grave ? "erreur" : "alerte"}">${c.ok ? "✓" : "✗"} ${echapper(c.libelle)}` +
+      `${c.ok ? "" : ` (${echapper(c.detail)})`}</li>`).join("");
+    return `<div class="qualite ${classe}"><p><b>Qualité de la proposition :</b><span class="badge">${titre}</span></p><p>${phrase}</p>
+      <p>${reperes.join(" ; ")}.</p>${comparaison}
+      <details><summary>Contrôle règle par règle</summary><ul class="messages">${lignes}</ul>
+      <p class="aide">Repère : sur la liste de l'EAR 2027 (543 communes), la proposition automatique est à environ 8 % du calcul définitif
+      (CP-SAT), contre 34 % avant la recherche locale (décembre 2026). Le calcul définitif fait donc encore un peu mieux.</p></details></div>`;
   }
 
   function nomPivot(idSession) {
@@ -274,8 +443,35 @@
     return commune ? commune.nom : idSession;
   }
 
+  /** Couleur d'une session (par son rang dans resultat.sessions). */
   function couleur(index) {
-    return COULEURS[index % COULEURS.length];
+    const session = etat.resultat && etat.resultat.sessions[index];
+    return (session && etat.couleurs && etat.couleurs.get(session.id)) || COULEURS[index % COULEURS.length];
+  }
+
+  /**
+   * Couleurs des sessions : deux lieux proches n'ont pas la même couleur (10 couleurs pour souvent
+   * plus de 40 sessions). Coloration gloutonne : chaque session prend la couleur la moins employée
+   * parmi ses voisines les plus proches déjà colorées.
+   */
+  function attribuerCouleurs(sessions) {
+    const pos = sessions.map((s) => etat.modele.parCode.get(s.pivot));
+    const d2 = (a, b) => (a.lat - b.lat) ** 2 + ((a.lon - b.lon) * 0.7) ** 2;
+    const voisins = 8;
+    const attribuees = new Map();
+    const ordre = sessions.map((_, i) => i).sort((a, b) => pos[b].lat - pos[a].lat || pos[a].lon - pos[b].lon);
+    const couleurDe = new Array(sessions.length);
+    for (const i of ordre) {
+      const proches = ordre.filter((j) => j !== i && couleurDe[j] != null)
+        .sort((a, b) => d2(pos[i], pos[a]) - d2(pos[i], pos[b])).slice(0, voisins);
+      const penalite = new Array(COULEURS.length).fill(0);
+      proches.forEach((j, rang) => { penalite[couleurDe[j]] += voisins - rang; });
+      let meilleure = 0;
+      for (let c = 1; c < COULEURS.length; c++) if (penalite[c] < penalite[meilleure]) meilleure = c;
+      couleurDe[i] = meilleure;
+      attribuees.set(sessions[i].id, COULEURS[meilleure]);
+    }
+    return attribuees;
   }
 
   function afficherSessions() {
@@ -289,7 +485,7 @@
         <td class="n">${maxT} min</td><td>${echapper(pivot.territoire)}</td>
         <td><button class="second" data-retirer="${echapper(session.id)}" aria-label="Retirer la session de ${echapper(pivot.nom)}">Retirer</button></td></tr>`;
     });
-    $("sessions").innerHTML = `<table><thead><tr><th>Lieu de formation</th><th>Pour les communes</th><th>Coordonnateurs</th><th>Communes rattachées</th><th>Trajet max</th><th>Territoire</th><th></th></tr></thead><tbody>${lignes.join("")}</tbody></table>`;
+    $("sessions").innerHTML = `<table><thead><tr><th>Lieu de formation</th><th>Pour les communes</th><th>Coordonnateurs</th><th>Communes rattachées</th><th>Trajet max</th><th>Territoire</th><th><span class="invisible">Action</span></th></tr></thead><tbody>${lignes.join("")}</tbody></table>`;
     $("sessions").querySelectorAll("[data-retirer]").forEach((b) => b.addEventListener("click", () => retirerSession(b.dataset.retirer)));
   }
 
@@ -297,7 +493,10 @@
     if (typeof L === "undefined") return;
     if (!carte) {
       carte = L.map("carte");
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 13, attribution: "© OpenStreetMap" }).addTo(carte);
+      carte.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+        maxZoom: 13, attribution: '© <a href="https://www.openstreetmap.org/copyright">les contributeurs d\'OpenStreetMap</a>',
+      }).addTo(carte);
     }
     if (calque) calque.remove();
     calque = L.layerGroup().addTo(carte);
@@ -313,7 +512,9 @@
         .bindTooltip(`${echapper(c.nom)} (${c.categorie})<br>${pivot ? `Formation à ${echapper(pivot.nom)} : ${modele.tau.get(`${c.code}|${session.pivot}`)} min` : "Sans session"}`)
         .addTo(calque);
     }
-    carte.fitBounds(L.latLngBounds(etat.communes.map((c) => [c.lat, c.lon])), { padding: [20, 20] });
+    // Recadrage au premier affichage d'un fichier seulement : un ajout ou un retrait de session garde le zoom choisi.
+    if (recadrer) carte.fitBounds(L.latLngBounds(etat.communes.map((c) => [c.lat, c.lon])), { padding: [20, 20] });
+    recadrer = false;
   }
 
   // ------------------------------------------------------- téléchargements
@@ -367,6 +568,10 @@
     const classeur = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(classeur, XLSX.utils.json_to_sheet(sessions), "Lieux de formation");
     XLSX.utils.book_append_sheet(classeur, XLSX.utils.json_to_sheet(communes), "Communes");
+    const q = M.controlerSolution(modele, resultat);
+    const controles = q.controles.map((c) => ({ "Règle": c.libelle, "Respectée": c.ok ? "oui" : "non", "Détail": c.ok ? "" : c.detail }));
+    controles.push({ "Règle": "Qualité", "Respectée": NIVEAUX[q.niveau][1], "Détail": `score ${Math.round(q.objectif.total)}` });
+    XLSX.utils.book_append_sheet(classeur, XLSX.utils.json_to_sheet(controles), "Contrôles");
     XLSX.writeFile(classeur, nomRepartition());
   }
 
@@ -428,8 +633,9 @@
     g.fillText(`Formations des coordonnateurs EAR ${etat.annee === M.ESSAI ? "(essai)" : etat.annee} : répartition provisoire`, marge, 56);
     g.font = "22px system-ui, sans-serif";
     g.fillStyle = "#444444";
-    g.fillText(`${resultat.sessions.length} sessions, ${st.cc} coordonnateurs, trajet moyen ${st.moyen.toFixed(1)} min, le plus long ${st.max} min.` +
-      " Gros points : lieux de formation ; petits points : communes, de la couleur de leur lieu.", marge, 94);
+    g.fillText(`${resultat.sessions.length} sessions, ${st.cc} coordonnateurs, trajet moyen ${virgule(st.moyen)} min, le plus long ${st.max} min.` +
+      " Gros points : lieux de formation ; petits points : communes, de la couleur de leur lieu" +
+      (st.nonAffectees.length ? " ; noirs : sans session." : "."), marge, 94);
     g.font = "16px system-ui, sans-serif";
     g.fillText(`Calcul rapide du ${new Date().toLocaleDateString("fr-FR")}, avant le calcul définitif. Coordonnées : geo.api.gouv.fr.`, marge, hauteur - 24);
     return toile;
@@ -478,15 +684,35 @@
       `- ${nomRepartition()} (répartition provisoire)`,
       "",
       `Règles : trajet max ${p.T} min, ${p.L} à ${p.Q} coordonnateurs par session, ${p.f} sessions PC et ${p.k} sessions TPC au plus.`,
-      `Répartition provisoire : ${etat.resultat.sessions.length} sessions, trajet moyen ${s.moyen.toFixed(1)} min, max ${s.max} min, ${s.nonAffectees.length} commune(s) sans session.`,
+      `Répartition provisoire : ${etat.resultat.sessions.length} sessions, trajet moyen ${virgule(s.moyen)} min, max ${s.max} min, ${s.nonAffectees.length} commune(s) sans session.`,
+      `Qualité : ${NIVEAUX[M.controlerSolution(etat.modele, etat.resultat).niveau][1]} (score ${Math.round(etat.resultat.objectif.total)}).`,
+      `Trajets IGN calculés jusqu'au ${dateFr(etat.infoTrajets.date_max)}.`,
       `Sessions : ${etat.resultat.sessions.map((x) => `${x.pivot}:${x.type}`).join(" ")}`,
     ];
     const remarque = $("remarque").value.trim();
     if (remarque) corps.push("", "Remarque :", remarque);
     corps.push("", "Merci !");
-    const url = `mailto:${adresse}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(corps.join("\n"))}`;
+    const lien = (lignes) => `mailto:${adresse}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(lignes.join("\n"))}`;
+    let url = lien(corps);
+    // Certaines messageries (Outlook sous Windows) refusent un lien de plus de 2 000 caractères environ :
+    // la liste des sessions, déjà dans le tableau Excel joint, est alors retirée du texte.
+    if (url.length > 1900) url = lien(corps.filter((l) => !l.startsWith("Sessions : ")));
     location.href = url;
     $("adresse-secours").innerHTML = `<span class="aide">Votre messagerie devrait s'ouvrir. Sinon, écrivez vous-même l'e-mail en joignant les deux fichiers.</span>`;
+  }
+
+  // ------------------------------------------------------------ calcul en ligne (D-042)
+
+  function adresseRelais() {
+    const meta = document.querySelector('meta[name="relais-calcul"]');
+    const adresse = meta ? meta.content.trim() : "";
+    return /^https:\/\/[^\s"'<>]+$/.test(adresse) ? adresse.replace(/\/+$/, "") : "";
+  }
+
+  function ouvrirRelais() {
+    const p = new URLSearchParams({ annee: etat.annee === M.ESSAI ? "essai" : String(etat.annee) });
+    for (const cle of ["T", "Q", "L", "f", "k"]) if (etat.params[cle] !== undefined) p.set(cle, etat.params[cle]);
+    window.open(`${adresseRelais()}/?${p}`, "_blank", "noopener");
   }
 
   // ------------------------------------------------------------ démarrage
@@ -509,12 +735,18 @@
     $("telecharger-repartition").addEventListener("click", telechargerRepartition);
     $("telecharger-carte").addEventListener("click", telechargerCarte);
     $("telecharger-envoi").addEventListener("click", telechargerEnvoi);
+    $("etape-envoi").addEventListener("focusin", () => etape(3));
     $("ecrire-mail").addEventListener("click", ecrireMail);
+    if (adresseRelais()) {
+      $("calcul-en-ligne").hidden = false;
+      $("ouvrir-relais").addEventListener("click", ouvrirRelais);
+    }
     $("destinataire").value = lireMemoire(CLE_DESTINATAIRE);
   }
 
   initialiserAnnee();
   brancher();
+  boutonsResultat(false);
   chargerDonnees()
     .then(initialiserParametres)
     .catch((e) => {

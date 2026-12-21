@@ -24,3 +24,7 @@ Ce dépôt est une copie publique générée automatiquement : les modifications
 ## Sources des données
 
 Temps de trajet : IGN Géoplateforme, service d'itinéraire. Communes, population et coordonnées : geo.api.gouv.fr. Fonds de carte : © les contributeurs d'OpenStreetMap. Bibliothèques de la page : SheetJS (Apache 2.0), Leaflet (BSD-2).
+
+## Licence
+
+Code et documentation sous licence MIT (voir [LICENSE](LICENSE)) : chacun peut les réutiliser, les modifier et les redistribuer en citant l'auteur. Les données publiques reprises ici gardent la licence de leur source (IGN, geo.api.gouv.fr, OpenStreetMap).

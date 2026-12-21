@@ -3,8 +3,14 @@
 Toutes les méthodes du projet (CP-SAT, heuristique gloutonne, réparation
 locale, k-medoids, solution manuelle…) produisent un CSV « une ligne par
 commune ». Ce module les lit tous, les mesure avec **la même règle** que le
-modèle CP-SAT (temps de trajet, capacité, remplissage, budgets, type de
-session, objectif pondéré) et produit un bilan comparable.
+modèle CP-SAT (temps de trajet, capacité, remplissage, budgets, slots par
+pivot, compatibilités, type de session, objectif pondéré) et produit un bilan
+comparable.
+
+Comme dans le modèle, un trajet absent de la matrice est **interdit**
+(décision D-008, ``a_ij = 0``) : le temps écrit dans le fichier
+sert seulement aux indicateurs, jamais à rendre la solution réalisable.
+Libellés des contrôles : identifiants de ``02-modele/contraintes.md``.
 
 Formats reconnus automatiquement :
 
@@ -28,8 +34,12 @@ from pathlib import Path
 from typing import Any
 
 from cc_formation_optimizer.config import OptimizerConfig
-from cc_formation_optimizer.domain import Commune, TravelTime
-from cc_formation_optimizer.parameters import cc_count_for_population, eligibility_costs_for_population
+from cc_formation_optimizer.domain import Commune, Compatibility, TravelTime
+from cc_formation_optimizer.parameters import (
+    cc_count_for_population,
+    eligibility_costs_for_population,
+    slots_for_commune,
+)
 
 
 class EvaluationError(ValueError):
@@ -51,8 +61,9 @@ class AssignmentRow:
     session_type : str | None
         ``PC`` ou ``TPC`` si le fichier le précise.
     file_minutes : float | None
-        Temps de trajet écrit dans le fichier, utilisé seulement si la
-        matrice ne connaît pas le couple.
+        Temps de trajet écrit dans le fichier. Utilisé seulement pour les
+        indicateurs quand la matrice ne connaît pas le couple : le trajet
+        reste alors une violation (D-008).
     """
 
     commune_id: str
@@ -157,6 +168,7 @@ def evaluate_solution(
     travel_times: list[TravelTime],
     config: OptimizerConfig,
     source: str = "",
+    compatibilities: list[Compatibility] | None = None,
 ) -> EvaluationResult:
     """Mesure une solution avec les contraintes et l'objectif du modèle.
 
@@ -172,6 +184,9 @@ def evaluate_solution(
         Paramètres T, Q, L, budgets et poids.
     source : str
         Chemin du fichier évalué, recopié dans le bilan.
+    compatibilities : list[Compatibility] | None
+        Compatibilités métier ``b_ij`` (absentes = autorisées, comme dans
+        le modèle).
 
     Returns
     -------
@@ -183,6 +198,9 @@ def evaluate_solution(
     by_id = {commune.commune_id: commune for commune in communes}
     tau = {(t.origin_id, t.destination_id): t.minutes for t in travel_times}
     q = {cid: cc_count_for_population(c.population, config) for cid, c in by_id.items()}
+    forbidden_pairs = {
+        (c.origin_id, c.destination_id) for c in (compatibilities or []) if c.allowed != 1
+    }
 
     assignments = [_match_codes(row, by_id) for row in assignments]
     assigned: dict[str, AssignmentRow] = {}
@@ -202,33 +220,55 @@ def evaluate_solution(
     missing = sorted(set(by_id) - set(assigned))
     sessions: dict[str, list[str]] = defaultdict(list)
     pivots: dict[str, str] = {}
-    declared_types: dict[str, str] = {}
+    pivot_sets: dict[str, set[str]] = defaultdict(set)
+    type_sets: dict[str, set[str]] = defaultdict(set)
     minutes: dict[str, float] = {}
     off_matrix: list[str] = []
+    incompatible: list[str] = []
     for cid, row in assigned.items():
         sessions[row.session_id].append(cid)
         if row.pivot_id:
-            pivots[row.session_id] = row.pivot_id
+            pivot_sets[row.session_id].add(row.pivot_id)
+            pivots.setdefault(row.session_id, row.pivot_id)
         if row.session_type:
-            declared_types[row.session_id] = row.session_type.upper()
-        if row.pivot_id == cid:
-            minutes[cid] = 0.0
-        elif (cid, row.pivot_id) in tau:
+            type_sets[row.session_id].add(row.session_type.upper())
+        if (cid, row.pivot_id) in forbidden_pairs:
+            incompatible.append(cid)
+        if (cid, row.pivot_id) in tau:
             minutes[cid] = float(tau[(cid, row.pivot_id)])
-        elif row.file_minutes is not None:
-            minutes[cid] = row.file_minutes
-            off_matrix.append(cid)
+        elif row.pivot_id == cid:
+            # Diagonale absente de la matrice : 0 min par défaut (D-029).
+            minutes[cid] = 0.0
         else:
+            # Trajet interdit par le modèle (a_ij = 0) ; le temps du fichier
+            # ne sert qu'aux indicateurs.
             off_matrix.append(cid)
+            if row.file_minutes is not None:
+                minutes[cid] = row.file_minutes
 
     session_type: dict[str, str] = {}
     for sid in sessions:
         pivot = by_id.get(pivots.get(sid, ""))
-        session_type[sid] = declared_types.get(sid) or (pivot.category if pivot else "PC")
+        declared = sorted(type_sets.get(sid, ()))
+        session_type[sid] = declared[0] if len(declared) == 1 else (pivot.category if pivot else "PC")
+    mixed_pivots = sorted(sid for sid in sessions if len(pivot_sets.get(sid, ())) > 1)
+    bad_types = sorted(
+        sid
+        for sid in sessions
+        if len(type_sets.get(sid, ())) > 1 or not type_sets.get(sid, set()) <= {"PC", "TPC"}
+    )
+    sessions_per_pivot: dict[str, int] = defaultdict(int)
+    for sid, pivot_id in pivots.items():
+        sessions_per_pivot[pivot_id] += 1
+    over_slots = sorted(
+        pid
+        for pid, count in sessions_per_pivot.items()
+        if pid in by_id and count > len(slots_for_commune(by_id[pid], config))
+    )
 
     load = {sid: sum(q[cid] for cid in members) for sid, members in sessions.items()}
-    over_t = sorted(cid for cid, m in minutes.items() if m > params.T)
-    no_time = sorted(cid for cid in assigned if cid not in minutes)
+    off_matrix_set = set(off_matrix)
+    over_t = sorted(cid for cid, m in minutes.items() if m > params.T and cid not in off_matrix_set)
     over_q = sorted(sid for sid, cc in load.items() if cc > params.Q)
     under_l = sorted(sid for sid, cc in load.items() if cc < params.L)
     pc_in_tpc = sorted(
@@ -241,7 +281,8 @@ def evaluate_solution(
     budgets = params.formation_budgets
     unknown_pivot = sorted(sid for sid in sessions if pivots.get(sid) not in by_id)
 
-    travel = sum(q[cid] * m for cid, m in minutes.items())
+    # Objectif : trajets connus de la matrice seulement, comme le modèle.
+    travel = sum(q[cid] * m for cid, m in minutes.items() if cid not in off_matrix_set)
     eligibility = 0
     infinite_pivots: list[str] = []
     for sid, pivot_id in pivots.items():
@@ -292,13 +333,17 @@ def evaluate_solution(
             "C-01 commune non affectée": len(missing),
             "C-01 commune affectée deux fois": len(duplicates),
             "C-03 capacité Q dépassée": len(over_q),
-            "C-04 remplissage sous L": len(under_l),
-            "C-05 budget total B dépassé": max(0, len(sessions) - budgets.B),
+            "C-03 remplissage sous L": len(under_l),
             "C-05 budget PC f dépassé": max(0, n_pc - budgets.f),
-            "C-05 budget TPC k dépassé": max(0, n_tpc - budgets.k),
-            "C-06 trajet au-delà de T": len(over_t),
-            "C-06 trajet inconnu": len(no_time),
+            "C-06 budget TPC k dépassé": max(0, n_tpc - budgets.k),
+            "C-05+C-06 budget total B dépassé": max(0, len(sessions) - budgets.B),
+            "D-008 trajet au-delà de T": len(over_t),
+            "D-008 trajet absent de la matrice": len(off_matrix),
+            "b_ij compatibilité interdite": len(incompatible),
+            "M_j slots du pivot dépassés": len(over_slots),
             "C-08 commune PC en session TPC": len(pc_in_tpc),
+            "session à plusieurs pivots": len(mixed_pivots),
+            "type de session incohérent": len(bad_types),
             "pivot inconnu": len(unknown_pivot),
             "commune inconnue des données": len(unknown),
         },
@@ -317,6 +362,10 @@ def evaluate_solution(
             "pc_en_session_tpc": pc_in_tpc,
             "pivots_cout_infini": infinite_pivots,
             "temps_hors_matrice": sorted(off_matrix),
+            "compatibilites_interdites": sorted(incompatible),
+            "pivots_au_dela_de_M_j": over_slots,
+            "sessions_a_plusieurs_pivots": mixed_pivots,
+            "sessions_type_incoherent": bad_types,
         },
         parameters_used={"T": params.T, "Q": params.Q, "L": params.L},
     )
@@ -377,7 +426,7 @@ def write_comparison(results: list[EvaluationResult], output_dir: Path) -> dict[
         ("Coût des pivots (éligibilité)", lambda r: r.objective["eligibilite"]),
         ("Objectif", lambda r: r.objective["total"]),
         ("Écarts aux contraintes", lambda r: sum(r.violations.values())),
-        ("dont sessions sous L", lambda r: r.violations["C-04 remplissage sous L"]),
+        ("dont sessions sous L", lambda r: r.violations["C-03 remplissage sous L"]),
         ("Pivots PC < 500 hab.", lambda r: r.indicators["pivots_pc_cout_infini"]),
     ]
     results = sorted(
