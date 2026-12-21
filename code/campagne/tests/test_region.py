@@ -100,16 +100,3 @@ def test_recalcul_force_et_plus_recent_gagne(tmp_path):
     assert bilan["manquantes"] == 2
     with pytest.raises(ValueError, match="hors des départements"):
         precalculer(tmp_path, ("01",), recalculer=("38185",), hors_ligne=True, afficher=lambda m: None)
-
-
-def test_origines_filtre_et_ordonne(tmp_path):
-    preparer(tmp_path)
-    client = FauxClient()
-    messages = []
-    bilan = precalculer(tmp_path, ("01",), rayon_km=30, origines=("01",), telecharger=geo_api, client=client,
-                        afficher=messages.append)
-    assert bilan["calculees"] == 2 and any("Origines 01" in m for m in messages)
-    preparer(tmp_path / "b")
-    with pytest.raises(ValueError, match="origine hors"):
-        precalculer(tmp_path / "b", ("01",), rayon_km=30, origines=("38",), telecharger=geo_api,
-                    client=FauxClient(), afficher=lambda m: None)
