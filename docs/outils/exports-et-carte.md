@@ -12,6 +12,8 @@ Produits **uniquement après** une [validation](../../docs/modele/validation.md)
 | `reports/config_utilisee.yaml` | copie exacte de la configuration : **source de reproductibilité** |
 | `maps/solution_map.html` | carte autonome (avec `--map`) |
 
+`ear campagne` ne remet pas `solution_formations.xlsx` à l'équipe métier : il écrit un **classeur lisible** `resultats/repartition_earAAAA.xlsx` (D-044, `code/campagne/src/ear_campagne/classeur.py`) à partir des deux CSV, avec trois feuilles (« Résumé », « Sessions », « Communes ») et une colonne « À vérifier » en clair.
+
 Source de vérité d'un résultat : exports validés + `config_utilisee.yaml`.
 
 ## Alertes (non bloquantes)

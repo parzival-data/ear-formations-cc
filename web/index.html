@@ -214,6 +214,16 @@
     <div id="carte" role="region" aria-label="Carte des communes et de leur lieu de formation (le tableau ci-dessous donne les mêmes informations)"></div>
     <h3>Lieux de formation</h3>
     <div class="tableau" id="sessions"></div>
+    <details id="imposer">
+      <summary>Imposer un lieu de formation (facultatif)</summary>
+      <p class="aide">Une session aura lieu dans cette commune, sur la proposition ci-dessus comme dans le calcul définitif. La commune doit être dans votre fichier. Un lieu de moins de 500 habitants n'accueille qu'une session TPC.</p>
+      <div class="ligne">
+        <label>Lieu <input type="text" id="lieu-impose" list="liste-communes" placeholder="nom ou code de commune" size="28"></label>
+        <label>pour les communes <select id="type-impose"><option value="">PC ou TPC, au choix du calcul</option><option value="PC">PC</option><option value="TPC">TPC</option></select></label>
+        <button id="ajouter-impose">Imposer ce lieu</button>
+      </div>
+      <ul class="messages" id="lieux-imposes" aria-label="Lieux imposés"></ul>
+    </details>
     <details>
       <summary>Modifier les lieux de formation (facultatif)</summary>
       <p class="aide">Retirez une session avec le bouton « Retirer » du tableau, ou ajoutez-en une ci-dessous : les communes sont aussitôt réparties à nouveau.</p>
@@ -243,7 +253,7 @@
       </div>
       <p id="retour-en-ligne" role="status"></p>
     </div>
-    <ul class="messages" id="lieux-modifies" hidden><li class="alerte">Vous avez modifié les lieux de formation : le calcul définitif choisit lui-même les lieux et ne reprend pas ces changements. Gardez le tableau Excel de l'étape 2, ou écrivez dans la remarque les lieux que vous tenez à garder.</li></ul>
+    <ul class="messages" id="lieux-modifies" hidden><li class="alerte">Vous avez modifié les lieux de formation : le calcul définitif choisit lui-même les lieux et ne reprend pas ces changements. Pour qu'il garde un lieu, imposez-le à l'étape 2.</li></ul>
     <p class="aide">Tout se fait par e-mail, sans compte ni site à découvrir.</p>
     <ol class="etapes">
       <li><b>Téléchargez les deux fichiers à joindre.</b>
@@ -282,8 +292,8 @@
 </footer>
 <script src="vendor/xlsx.full.min.js?v=0.20.3"></script>
 <script src="vendor/leaflet/leaflet.js"></script>
-<script src="moteur.js?v=20261221"></script>
+<script src="moteur.js?v=20261222c"></script>
 <script src="calcul-en-ligne.js?v=20261222b"></script>
-<script src="app.js?v=20261222b"></script>
+<script src="app.js?v=20261222c"></script>
 </body>
 </html>

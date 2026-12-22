@@ -160,3 +160,28 @@ test("recherche locale : le score ne remonte jamais et le budget est respecté",
   const sans = M.proposerSessions(modele, { maxEvaluations: 0 });
   assert.equal(sans.recherche.evaluations, 0);
 });
+
+test("lieu imposé : ouvert par la proposition, protégé, contrôlé ; petite commune en TPC seulement", () => {
+  const regles = { ...REGLES, eligibility_costs: { infinity: 1e9, population_bands: [{ min: 500, max: null, e_PC: 0, e_TPC: 0 }, { min: 0, max: 499, e_PC: 1e9, e_TPC: 500 }] } };
+  const communes = [];
+  for (let i = 0; i < 24; i++) {
+    communes.push({ code: `C${i}`, nom: `C${i}`, categorie: i % 3 ? "TPC" : "PC", population: i % 3 ? 300 : 2000, lat: 45 + (i % 6) * 0.05, lon: 5 + Math.floor(i / 6) * 0.05 });
+  }
+  const resoudre = (imposes) => {
+    const modele = M.construireModele(communes, M.indexerTrajets([], []), regles, { T: 60, Q: 8, L: 3, f: 4, k: 2, imposes });
+    return { modele, ...M.proposerSessions(modele) };
+  };
+  const libre = resoudre([]);
+  assert.ok(!libre.sessions.some((s) => s.pivot === "C23"));
+  const r = resoudre([{ code: "C23", type: null }, { code: "C3", type: "PC" }]);
+  assert.ok(r.sessions.some((s) => s.pivot === "C23" && s.type === "TPC"));
+  assert.ok(r.sessions.some((s) => s.pivot === "C3" && s.type === "PC"));
+  assert.ok([...r.resultat.affectation.values()].every((s) => s !== null));
+  assert.equal(r.resultat.deficits.size, 0);
+  const controle = (resultat) => M.controlerSolution(r.modele, resultat).controles.find((c) => c.libelle.includes("lieu imposé"));
+  assert.ok(controle(r.resultat).ok);
+  const imposee = r.sessions.find((s) => s.pivot === "C23");
+  assert.ok(M.estImposee(r.modele, r.sessions, imposee));
+  assert.ok(!controle(M.reaffecter(r.modele, r.sessions.filter((s) => s !== imposee))).ok);
+  assert.deepEqual(M.typesImposes(r.modele, { code: "C23", type: "PC" }), []);
+});

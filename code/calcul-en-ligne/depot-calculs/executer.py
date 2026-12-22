@@ -34,6 +34,8 @@ TAILLE_MAX = 2 * 1024 * 1024
 FINAUX = {"termine", "echec", "refuse"}
 # Règles (D-026) : clé -> (minimum, maximum).
 BORNES = {"T": (5, 240), "Q": (1, 200), "L": (1, 200), "f": (1, 500), "k": (1, 500)}
+LIEUX_MAX = 100
+RE_LIEU = re.compile(r"^(?:\d{5}|2[AB]\d{3})$")
 
 
 def maintenant() -> str:
@@ -76,6 +78,13 @@ def controler(dossier: Path, annee_courante: int) -> tuple[dict | None, Path | N
     fichier = fichiers[0]
     if not 0 < fichier.stat().st_size <= TAILLE_MAX:
         return None, None, "fichier vide ou trop gros (2 Mo au plus)"
+    lieux = demande.get("lieux_imposes", [])
+    if not isinstance(lieux, list) or len(lieux) > LIEUX_MAX:
+        return None, None, "lieux imposés invalides"
+    for lieu in lieux:
+        if (not isinstance(lieu, dict) or not RE_LIEU.fullmatch(str(lieu.get("code", "")))
+                or lieu.get("type") not in (None, "PC", "TPC")):
+            return None, None, "lieu imposé invalide"
     if not isinstance(demande.get("remarque", ""), str):
         return None, None, "remarque invalide"
     return demande, fichier, ""
@@ -174,6 +183,7 @@ def publier(depot: Path, message: str) -> None:
 
 def traiter(dossier: Path, code_ear: Path, lancer, publier_etat) -> None:
     from ear_campagne.campagne import Parametres
+    from ear_campagne.lieux import LieuImpose
 
     demande, fichier, motif = controler(dossier, datetime.now(UTC).year)
     if demande is None:
@@ -191,7 +201,9 @@ def traiter(dossier: Path, code_ear: Path, lancer, publier_etat) -> None:
     publier_etat(f"Demande {dossier.name} : calcul en cours")
     regles = demande["regles"]
     parametres = Parametres(T=regles["T"], Q=regles["Q"], L=regles["L"], f=regles["f"], k=regles["k"],
-                            remarque=demande.get("remarque", "")[:1000])
+                            remarque=demande.get("remarque", "")[:1000],
+                            lieux_imposes=list(dict.fromkeys(
+                                LieuImpose(l["code"], l.get("type")) for l in demande.get("lieux_imposes", []))))
     with tempfile.TemporaryDirectory(prefix="ear-") as temporaire:
         campagnes = Path(temporaire) / "campagnes"
         copie = Path(temporaire) / fichier.name

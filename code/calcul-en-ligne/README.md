@@ -42,7 +42,7 @@ Fichiers : `web/calcul-en-ligne.js` (chiffrement, API GitHub), `web/app.js` (ét
 - Les trajets calculés sont gardés d'une demande à l'autre (`actions/cache`, effacé par GitHub après 7 jours sans calcul) : relancer la même liste ne redemande rien.
 - Au bout de 3 h 40, le calcul est arrêté et la page affiche « Échec » ; relancer reprend avec les trajets déjà obtenus.
 - Le code vient du dépôt public, qui doit donc être à jour (export).
-- Les lieux ajoutés ou retirés à la main sur la page ne sont pas transmis au solveur (la page le signale).
+- Les lieux **imposés** sur la page sont transmis au solveur ; ceux ajoutés ou retirés à la main ne le sont pas (la page le signale).
 - La machine de GitHub (2 cœurs) est sans doute moins rapide qu'un ordinateur récent : en 20 min, le CP-SAT peut finir un peu plus loin de l'optimum.
 
 ## Tests

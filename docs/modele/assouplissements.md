@@ -13,6 +13,6 @@ Commande `solve-relaxed` ([commandes-optimiseur](../../docs/outils/commandes-opt
 | A-7 | Augmenter les budgets f, k, B ensemble ([C-05](../../docs/modele/contraintes.md), [C-06](../../docs/modele/contraintes.md)) | f +1/+2, k +1/+2, B +2/+4 |
 | A-8 | Remplacer les coûts « infinis » par une pénalité finie | 10⁹ → 100 000, si autorisé |
 
-La contrainte [C-08](../../docs/modele/contraintes.md) n'est **jamais** relâchée (D-007) : si elle bloque, c'est une décision métier.
+La contrainte [C-08](../../docs/modele/contraintes.md) n'est **jamais** relâchée (D-007) : si elle bloque, c'est une décision métier. Les lieux imposés ([C-10](../../docs/modele/contraintes.md)) ne le sont pas non plus.
 
 Sorties : `reports/journal_assouplissements.json`, `reports/rapport_assouplissements.md`, `reports/config_finale.yaml` ([exports-et-carte](../../docs/outils/exports-et-carte.md)).

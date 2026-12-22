@@ -84,6 +84,8 @@ def build_model(derived: DerivedParameters, config: OptimizerConfig) -> ModelBun
     _add_pc_to_tpc_asymmetry_constraints(model, derived, x, z)
     _add_mixing_constraints(model, derived, config, x_by_slot, z, d, slot_keys)
 
+    _add_imposed_place_constraints(model, derived, config, y, z)
+
     objective_terms = _build_objective_terms(derived, config, x, y, z, d, slot_keys)
     model.Minimize(
         config.parameters.objective_weights.w_t * objective_terms["travel"]
@@ -241,6 +243,31 @@ def _add_mixing_constraints(
             if commune_id in tpc_communes
         )
         model.Add(d[(pivot_id, slot_index)] >= tpc_load - config.parameters.Q * z[(pivot_id, slot_index)])
+
+
+def _add_imposed_place_constraints(
+    model: cp_model.CpModel,
+    derived: DerivedParameters,
+    config: OptimizerConfig,
+    y: dict[SlotKey, cp_model.IntVar],
+    z: dict[SlotKey, cp_model.IntVar],
+) -> None:
+    # (10) Au moins une session dans chaque lieu impose. Sans lieu impose, le modele est inchange.
+    infinity = config.parameters.eligibility_costs.infinity
+    for place in config.parameters.imposed_places:
+        pivot_id = place.commune_id
+        if pivot_id not in derived.M_j:
+            raise ValueError(f"Lieu impose absent des communes: {pivot_id}.")
+        keys = [(pivot_id, index) for index in range(1, derived.M_j[pivot_id] + 1)]
+        too_small_for_pc = derived.e_j_PC[pivot_id] >= infinity
+        if place.session_type == "PC" and too_small_for_pc:
+            raise ValueError(f"Lieu impose trop peu peuple pour une session PC: {pivot_id}.")
+        if place.session_type == "TPC" or too_small_for_pc:
+            model.Add(sum(z[key] for key in keys) >= 1)
+        elif place.session_type == "PC":
+            model.Add(sum(y[key] - z[key] for key in keys) >= 1)
+        else:
+            model.Add(sum(y[key] for key in keys) >= 1)
 
 
 def _build_objective_terms(

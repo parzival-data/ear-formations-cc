@@ -5,6 +5,7 @@ Exemples ::
     ear controler communes_ear2028.ods --annee 2028
     ear controler communes_ear2028.ods --annee 2028 --hors-ligne
     ear campagne 2028 communes_ear2028.ods
+    ear campagne 2028 communes_ear2028.ods --lieu 38185 --lieu 01004:TPC  # lieux imposes
     ear campagne essai communes.csv        # essai : campagnes/essais/, hors historique
     ear referentiel --depuis-ods donnees/brutes/cities_geocoded.ods
     ear trajets-region --compter             # compte ce qui reste a calculer
@@ -22,6 +23,7 @@ from pathlib import Path
 from ear_campagne.campagne import Parametres, controler_et_enrichir, lancer_campagne
 from ear_campagne.communes import ESSAI, Anomalie
 from ear_campagne.libelles import LIBELLES, VALEURS_PAR_DEFAUT
+from ear_campagne.lieux import LieuImpose
 from ear_campagne.referentiel import (
     Referentiel,
     ecrire_communes_enrichies,
@@ -38,6 +40,13 @@ def annee_ou_essai(texte: str) -> int | str:
         return int(texte)
     except ValueError:
         raise argparse.ArgumentTypeError("année (ex. 2028) ou « essai » attendu") from None
+
+
+def lieu_impose(texte: str) -> LieuImpose:
+    try:
+        return LieuImpose.lire(texte)
+    except ValueError as erreur:
+        raise argparse.ArgumentTypeError(str(erreur)) from None
 
 
 def racine_depot(depart: Path | None = None) -> Path:
@@ -88,7 +97,8 @@ def commande_controler(args: argparse.Namespace) -> int:
 
 def commande_campagne(args: argparse.Namespace) -> int:
     parametres = Parametres(T=args.trajet_max, Q=args.max_cc, L=args.min_cc, f=args.sessions_pc,
-                            k=args.sessions_tpc, remarque=args.remarque or "")
+                            k=args.sessions_tpc, remarque=args.remarque or "",
+                            lieux_imposes=list(dict.fromkeys(args.lieu or [])))
     return lancer_campagne(
         Path(args.fichier), args.annee, parametres, racine_depot(),
         hors_ligne=args.hors_ligne, sans_optimisation=args.sans_optimisation,
@@ -140,6 +150,8 @@ def construire_parseur() -> argparse.ArgumentParser:
                         ("--sessions-pc", "f"), ("--sessions-tpc", "k")):
         campagne.add_argument(option, type=int, default=VALEURS_PAR_DEFAUT[cle],
                               help=f"{LIBELLES[cle]} (défaut {VALEURS_PAR_DEFAUT[cle]})")
+    campagne.add_argument("--lieu", action="append", type=lieu_impose, metavar="CODE[:PC|:TPC]",
+                          help="Imposer une session dans cette commune du fichier (option répétable)")
     campagne.add_argument("--remarque", help=LIBELLES["remarque"])
     campagne.add_argument("--temps", type=int, help="Limite du CP-SAT en secondes (défaut : 1200).")
     campagne.add_argument("--hors-ligne", action="store_true", help="Ni geo.api.gouv.fr ni IGN : cache seul.")
