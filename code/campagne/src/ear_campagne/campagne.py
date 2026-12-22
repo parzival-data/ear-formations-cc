@@ -107,13 +107,13 @@ def controler_et_enrichir(
     return bilan
 
 
-def etiquette(annee: int | str | str) -> str:
+def etiquette(annee: int | str) -> str:
     """``ear2028`` pour une campagne, ``essai`` pour un essai."""
 
     return ESSAI if annee == ESSAI else f"ear{annee}"
 
 
-def dossier_campagne(campagnes: Path, annee: int | str | str) -> Path:
+def dossier_campagne(campagnes: Path, annee: int | str) -> Path:
     """``campagnes/earAAAA``, ou ``earAAAA/essai-NN`` si l'annee a deja tourne (D-025).
 
     Un essai va dans ``campagnes/essais/AAAAMMJJ-HHMMSS`` (ignore par Git) :
