@@ -11,7 +11,7 @@ Lancé par l'action « Calcul » du dépôt des calculs, après chaque dépôt d
 5. ``etat.json`` final (« terminé » ou « échec ») avec les messages du calcul.
 
 Source de vérité : ``code/calcul-en-ligne/depot-calculs/`` du dépôt privé du stage ;
-ce fichier est recopié tel quel dans le dépôt des calculs.
+l'action l'exécute depuis la copie publique, jamais depuis le dépôt des calculs.
 """
 
 from __future__ import annotations
@@ -108,6 +108,49 @@ def fichiers_resultats(campagnes: Path) -> list[Path]:
     return sorted(p for p in campagnes.rglob("resultats/*") if p.is_file()) + sorted(campagnes.rglob("journal.md"))[:1]
 
 
+def nettoyer(ligne: str) -> str:
+    """Retire d'un message les chemins de la machine de calcul, inutiles à la personne."""
+
+    ligne = re.sub(r" \((?:journal : |voir )calcul/optimiseur\.log\)", "", ligne)
+    return re.sub(r"(?: → |\.? Résultats : )\S*/campagnes/\S*", "", ligne)
+
+
+def garder_trajets(code_ear: Path, lignes_avant: int) -> None:
+    """Range les trajets IGN calculés cette fois dans ``region/cache_en_ligne.csv``.
+
+    L'action garde ce dossier d'une exécution à l'autre (actions/cache) : une nouvelle
+    demande sur la même liste ne redemande rien à l'IGN.
+    """
+
+    trajets = code_ear / "campagnes" / "trajets"
+    if not (trajets / "cache_trajets.csv").exists():
+        return
+    lignes = (trajets / "cache_trajets.csv").read_text(encoding="utf-8").splitlines(keepends=True)
+    if len(lignes) <= max(lignes_avant, 1):
+        return
+    sortie = trajets / "region" / "cache_en_ligne.csv"
+    sortie.parent.mkdir(exist_ok=True)
+    if not sortie.exists():
+        sortie.write_text(lignes[0], encoding="utf-8")
+    with sortie.open("a", encoding="utf-8") as fichier:
+        fichier.writelines(lignes[lignes_avant:])
+
+
+def compter_lignes(chemin: Path) -> int:
+    return len(chemin.read_text(encoding="utf-8").splitlines()) if chemin.exists() else 0
+
+
+def interrompre(demandes: Path) -> list[Path]:
+    """Demandes restées « en cours » alors que l'exécution s'arrête : passées en échec."""
+
+    arretees = [d for d in a_traiter(demandes) if lire_json(d / "etat.json").get("etat") == "en_cours"]
+    for dossier in arretees:
+        ecrire_etat(dossier, "echec", ["Le calcul a été interrompu avant la fin (durée maximale atteinte ou panne). "
+                                       "Relancez-le : les trajets déjà calculés sont gardés."],
+                    debut=lire_json(dossier / "etat.json").get("debut"))
+    return arretees
+
+
 def git(*args: str, depot: Path) -> None:
     subprocess.run(["git", *args], cwd=depot, check=True)
 
@@ -141,7 +184,7 @@ def traiter(dossier: Path, code_ear: Path, lancer, publier_etat) -> None:
 
     def afficher(ligne: object) -> None:
         print(ligne, flush=True)
-        messages.extend(l for l in str(ligne).splitlines() if l.strip())
+        messages.extend(nettoyer(l) for l in str(ligne).splitlines() if l.strip())
 
     debut = maintenant()
     ecrire_etat(dossier, "en_cours", ["Calcul en cours…"], debut=debut)
@@ -153,12 +196,16 @@ def traiter(dossier: Path, code_ear: Path, lancer, publier_etat) -> None:
         campagnes = Path(temporaire) / "campagnes"
         copie = Path(temporaire) / fichier.name
         shutil.copy2(fichier, copie)
+        cache = code_ear / "campagnes" / "trajets" / "cache_trajets.csv"
+        lignes_avant = compter_lignes(cache)
         try:
             code = lancer(copie, demande["annee"], parametres, code_ear, campagnes=campagnes, afficher=afficher)
         except Exception:  # noqa: BLE001 - toute panne doit apparaître sur la page
             traceback.print_exc()
             messages.append("Erreur technique pendant le calcul.")
             code = 1
+        finally:
+            garder_trajets(code_ear, lignes_avant)
         if code != 0:  # pour Timo : la fin du journal du solveur, dans le journal (privé) de l'action
             for log in campagnes.rglob("optimiseur.log"):
                 print("".join(log.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)[-40:]))
@@ -177,6 +224,11 @@ def traiter(dossier: Path, code_ear: Path, lancer, publier_etat) -> None:
 
 def main() -> int:
     depot = Path(os.environ.get("GITHUB_WORKSPACE", ".")).resolve()
+    if "--interrompu" in sys.argv[1:]:
+        git("pull", "-q", "--rebase", depot=depot)
+        if interrompre(depot / "demandes"):
+            publier(depot, "Calcul interrompu")
+        return 0
     code_ear = Path(os.environ["CODE_EAR"]).resolve()
     limite = int(os.environ.get("LIMITE_JOUR", "6"))
     demandes = depot / "demandes"

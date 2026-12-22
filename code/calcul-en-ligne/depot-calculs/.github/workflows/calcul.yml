@@ -24,7 +24,15 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 240  # trajets IGN absents du cache (5/s) + CP-SAT (20 min par demande)
     steps:
-      - uses: actions/checkout@v4
+      # Le jeton de la page peut écrire dans tout ce dépôt (sauf .github/workflows) : on n'y prend
+      # que des données. Le code vient du dépôt public ; les deux dossiers sont côte à côte pour
+      # que rien de déposé ici ne puisse être importé par Python.
+      - name: Liens symboliques désactivés
+        run: git config --global core.symlinks false
+      - name: Demandes (ce dépôt)
+        uses: actions/checkout@v4
+        with:
+          path: depot
       - name: Code public (ear-formations-cc)
         uses: actions/checkout@v4
         with:
@@ -40,11 +48,30 @@ jobs:
         run: |
           python -m pip install -U pip setuptools wheel
           python -m pip install -e "code-ear/code/optimiseur[xlsx]" -e "code-ear/code/temps-trajet" -e "code-ear/code/campagne[local]"
+      - name: Reprendre les trajets IGN des calculs précédents
+        uses: actions/cache/restore@v4
+        with:
+          path: code-ear/campagnes/trajets/region
+          key: trajets-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: trajets-
       - name: Calculer
+        timeout-minutes: 220
         env:
-          CODE_EAR: code-ear
+          CODE_EAR: ${{ github.workspace }}/code-ear
           LIMITE_JOUR: "6"
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python executer.py
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          GITHUB_WORKSPACE="$PWD/depot" python code-ear/code/calcul-en-ligne/depot-calculs/executer.py
+      # Délai dépassé ou panne : la page ne doit pas afficher « en cours » pour toujours.
+      - name: Signaler un calcul interrompu
+        if: always()
+        env:
+          CODE_EAR: ${{ github.workspace }}/code-ear
+        run: GITHUB_WORKSPACE="$PWD/depot" python code-ear/code/calcul-en-ligne/depot-calculs/executer.py --interrompu
+      - name: Garder les trajets IGN calculés
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: code-ear/campagnes/trajets/region
+          key: trajets-${{ github.run_id }}-${{ github.run_attempt }}

@@ -82,6 +82,7 @@
       this.jeton = jeton;
       this.base = `https://api.github.com/repos/${depot}/contents/demandes`;
       this.f = f;
+      this.attente = 1000; // ms avant le premier nouvel essai
     }
 
     async appel(chemin, options = {}) {
@@ -96,12 +97,22 @@
       });
       if (reponse.status === 404) return null;
       if (reponse.status === 401) throw new Error("Accès refusé par GitHub : le jeton a expiré ou a été retiré.");
-      if (!reponse.ok) throw new Error(`GitHub a répondu ${reponse.status}.`);
+      if (!reponse.ok) throw Object.assign(new Error(`GitHub a répondu ${reponse.status}.`), { statut: reponse.status });
       return reponse;
     }
 
+    /** GitHub répond 409 quand un autre commit (état d'un calcul) arrive au même moment : on réessaie. */
     async ecrire(chemin, octets, message) {
-      await this.appel(chemin, { method: "PUT", body: JSON.stringify({ message, content: versBase64(octets) }) });
+      const options = { method: "PUT", body: JSON.stringify({ message, content: versBase64(octets) }) };
+      for (let essai = 0; ; essai += 1) {
+        try {
+          await this.appel(chemin, options);
+          return;
+        } catch (e) {
+          if (e.statut !== 409 || essai >= 3) throw e;
+          await new Promise((ok) => setTimeout(ok, this.attente * (essai + 1)));
+        }
+      }
     }
 
     /** Le fichier d'abord, puis demande.json, qui déclenche le calcul. */

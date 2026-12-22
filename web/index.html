@@ -236,13 +236,14 @@
     <h2><span class="num">3</span>Envoyer le fichier pour le calcul définitif</h2>
     <div class="en-ligne" id="calcul-en-ligne" hidden>
       <h3>Vous avez reçu un mot de passe ?</h3>
-      <p class="aide">Lancez vous-même le calcul définitif : le résultat arrive plus bas sur cette page, en général en 20 à 40 minutes. Sinon, envoyez le fichier par e-mail comme ci-dessous.</p>
+      <p class="aide">Lancez vous-même le calcul définitif : le résultat arrive plus bas sur cette page, en 20 minutes environ si les trajets sont déjà connus, jusqu'à 2 heures pour une liste nouvelle. Sinon, envoyez le fichier par e-mail comme ci-dessous.</p>
       <div class="ligne">
         <label>Mot de passe <input type="password" id="mot-de-passe" autocomplete="current-password" spellcheck="false" size="26"></label>
         <button id="lancer-en-ligne">Lancer le calcul</button>
       </div>
       <p id="retour-en-ligne" role="status"></p>
     </div>
+    <ul class="messages" id="lieux-modifies" hidden><li class="alerte">Vous avez modifié les lieux de formation : le calcul définitif choisit lui-même les lieux et ne reprend pas ces changements. Gardez le tableau Excel de l'étape 2, ou écrivez dans la remarque les lieux que vous tenez à garder.</li></ul>
     <p class="aide">Tout se fait par e-mail, sans compte ni site à découvrir.</p>
     <ol class="etapes">
       <li><b>Téléchargez les deux fichiers à joindre.</b>
@@ -282,7 +283,7 @@
 <script src="vendor/xlsx.full.min.js?v=0.20.3"></script>
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="moteur.js?v=20261221"></script>
-<script src="calcul-en-ligne.js?v=20261222"></script>
-<script src="app.js?v=20261222"></script>
+<script src="calcul-en-ligne.js?v=20261222b"></script>
+<script src="app.js?v=20261222b"></script>
 </body>
 </html>
