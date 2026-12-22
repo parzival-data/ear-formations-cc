@@ -1,28 +1,26 @@
 #!/usr/bin/env python3
-"""Construit ``web/donnees/massifs.json`` : massifs montagneux et routes qui les traversent.
+"""Construit ``web/donnees/massifs.json`` : lignes de crête qui coupent le passage.
 
-Repère visuel pour la carte de l'étape 2 (aucun effet sur le calcul) : voir si
-le trait entre une commune et son lieu de formation franchit un massif, et si
-une route y passe.
+Repère visuel pour la carte de l'étape 2 (aucun effet sur le calcul) : quelques
+traits épais là où la montagne sépare deux côtés, interrompus là où une route passe.
 
-- **Massif** : zone qui domine d'au moins ``HAUTEUR`` mètres le fond de vallée
-  le plus bas à ``RAYON_KM`` à la ronde, et au-dessus de ``ALTITUDE_MIN``. Avec ce
-  critère, une vallée (Maurienne, Grésivaudan) sépare deux massifs et un plateau
-  habité (Velay) n'en est pas un. Altitudes : IGN, service WMS de la Géoplateforme.
-- **Routes** : tronçons d'importance 1 à 3 de la BD CARTO (IGN), coupés aux massifs.
-  Les plus petites routes n'y sont pas : l'absence de trait ne prouve rien.
-- **Noms** : placés à la main dans ``NOMS``.
+- **Crêtes** : choisies à la main dans ``CRETES`` (quelques points de passage par
+  massif), puis calées sur le relief : le tracé suit les points les plus hauts
+  entre deux points de passage. Altitudes : IGN, service WMS de la Géoplateforme.
+- **Coupures** : le trait s'arrête de part et d'autre de chaque route d'importance
+  1 à 3 de la BD CARTO (IGN) qui franchit la crête, par un col ou un tunnel. Les
+  plus petites routes ne coupent pas le trait : zoomer sur le fond de carte.
 
-Le relief ne change pas : à relancer seulement si le référentiel couvre une
-nouvelle région (environ une minute, avec réseau).
+Le relief ne change pas : à relancer seulement pour ajouter une crête ou une
+région (environ une minute, avec réseau).
 
-Usage : ``pip install numpy scipy contourpy shapely`` puis
+Usage : ``pip install numpy scipy scikit-image shapely`` puis
 ``python3 outils/web/construire_massifs.py``.
 """
 
 from __future__ import annotations
 
-import csv
+import http.client
 import json
 import math
 import time
@@ -32,35 +30,72 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import contourpy
 import numpy as np
 from scipy import ndimage
-from shapely import STRtree, transform
-from shapely.geometry import LineString, MultiPoint, Point, Polygon, box
-from shapely.ops import linemerge, unary_union
+from shapely import STRtree
+from shapely.geometry import LineString, box
+from shapely.ops import unary_union
+from skimage.graph import route_through_array
 
 RACINE = Path(__file__).resolve().parents[2]
 SORTIE = RACINE / "web" / "donnees" / "massifs.json"
 
 PAS = 400  # mètres Mercator par pixel (environ 280 m sur le terrain)
-RAYON_KM = 5.6
-HAUTEUR = 300
-ALTITUDE_MIN = 500
-MARGE_KM = 15  # autour des communes du référentiel
-SURFACE_MIN_KM2 = 25
+ACCROCHE = 6  # pixels : un point de passage est déplacé sur le sommet voisin
+DEMI_COUPURE = 0.013  # degrés (environ 1,2 km) laissés libres de chaque côté d'une route
+LONGUEUR_MIN = 0.05  # degrés : un reste plus court est effacé
 TAILLE_PAGE = 5000  # maximum du service WFS
 R = 6378137.0
 
-NOMS = [
-    ("Vercors", 44.95, 5.45), ("Chartreuse", 45.36, 5.82), ("Bauges", 45.66, 6.15), ("Belledonne", 45.22, 6.05),
-    ("Écrins", 44.92, 6.30), ("Vanoise", 45.38, 6.75), ("Beaufortain", 45.68, 6.62), ("Mont-Blanc", 45.86, 6.86),
-    ("Aravis", 45.92, 6.47), ("Chablais", 46.24, 6.62), ("Grandes Rousses", 45.13, 6.13), ("Lauzière", 45.47, 6.37),
-    ("Haut-Jura", 46.28, 5.95), ("Bugey", 45.92, 5.75), ("Diois", 44.62, 5.50), ("Baronnies", 44.28, 5.40),
-    ("Monts du Forez", 45.62, 3.82), ("Livradois", 45.50, 3.63), ("Pilat", 45.37, 4.58), ("Monts de la Madeleine", 46.08, 3.83),
-    ("Monts du Lyonnais", 45.68, 4.50), ("Beaujolais", 46.10, 4.53), ("Monts Dore", 45.53, 2.82), ("Chaîne des Puys", 45.78, 2.96),
-    ("Monts du Cantal", 45.08, 2.75), ("Margeride", 44.98, 3.35), ("Mézenc", 44.92, 4.20), ("Tanargue", 44.62, 4.12),
-    ("Cézallier", 45.33, 2.97),
-]
+# Points de passage (latitude, longitude) de chaque crête.
+CRETES = {
+    "Haut-Jura": [(46.42, 6.08), (46.27, 5.94), (46.13, 5.86)],
+    "Grand Colombier": [(46.03, 5.77), (45.90, 5.76)],
+    "Bugey ouest": [(46.12, 5.55), (46.02, 5.50), (45.94, 5.47)],
+    "Bugey sud": [(45.92, 5.58), (45.80, 5.62)],
+    "Gros Foug": [(45.92, 5.87), (45.78, 5.87)],
+    "Mont du Chat": [(45.70, 5.83), (45.50, 5.79)],
+    "Chartreuse": [(45.465, 5.927), (45.308, 5.855), (45.235, 5.765)],
+    "Vercors est": [(45.148, 5.638), (44.995, 5.568), (44.87, 5.526), (44.76, 5.46)],
+    "Vercors ouest": [(45.02, 5.18), (44.89, 5.24), (44.85, 5.22)],
+    "Dévoluy": [(44.775, 5.84), (44.73, 5.80), (44.627, 5.935)],
+    "Bauges ouest": [(45.80, 6.10), (45.68, 5.98), (45.61, 5.97)],
+    "Bauges est": [(45.71, 6.31), (45.655, 6.24), (45.56, 6.16)],
+    "Aravis": [(45.956, 6.555), (45.80, 6.42)],
+    "Bornes": [(46.00, 6.47), (45.975, 6.33), (45.83, 6.285)],
+    "Chablais est": [(46.353, 6.73), (46.25, 6.80), (46.16, 6.82)],
+    "Chablais ouest": [(46.28, 6.56), (46.19, 6.61), (46.11, 6.60)],
+    "Aiguilles Rouges": [(46.025, 6.85), (45.934, 6.838)],
+    "Mont-Blanc": [(45.995, 7.01), (45.935, 6.97), (45.833, 6.865), (45.745, 6.75)],
+    "Beaufortain": [(45.62, 6.505), (45.66, 6.69), (45.74, 6.77)],
+    "Belledonne": [(45.125, 5.90), (45.171, 5.992), (45.219, 6.068), (45.44, 6.17)],
+    "Lauzière": [(45.56, 6.37), (45.465, 6.375)],
+    "Vanoise": [(45.41, 6.43), (45.27, 6.43), (45.27, 6.63), (45.287, 6.757), (45.405, 6.827), (45.417, 7.03)],
+    "Bellecôte": [(45.49, 6.77), (45.528, 6.86)],
+    "Grandes Rousses": [(45.19, 6.16), (45.12, 6.127)],
+    "Arves": [(45.22, 6.30), (45.126, 6.336), (45.064, 6.408), (45.115, 6.565)],
+    "Taillefer": [(45.04, 5.92), (44.93, 5.93)],
+    "Écrins": [(45.00, 6.28), (44.922, 6.36), (44.83, 6.33), (44.857, 6.197), (44.95, 6.10)],
+    "Saoû": [(44.66, 5.20), (44.64, 5.08)],
+    "Diois sud": [(44.54, 5.20), (44.50, 5.40), (44.53, 5.60)],
+    "Baronnies": [(44.269, 5.565), (44.207, 5.46)],
+    "Ventoux": [(44.174, 5.278), (44.16, 5.45)],
+    "Beaujolais": [(46.205, 4.48), (46.08, 4.55), (45.98, 4.50)],
+    "Monts du Lyonnais": [(45.72, 4.56), (45.62, 4.52)],
+    "Pilat": [(45.42, 4.65), (45.385, 4.57), (45.33, 4.50)],
+    "Vivarais": [(45.20, 4.45), (45.08, 4.35), (44.905, 4.187), (44.76, 4.10)],
+    "Tanargue": [(44.65, 4.03), (44.60, 4.16)],
+    "Boutières": [(44.80, 4.33), (44.74, 4.47)],
+    "Mont Lozère": [(44.43, 3.66), (44.43, 3.84)],
+    "Monts de la Madeleine": [(46.15, 3.80), (45.98, 3.85)],
+    "Bois Noirs": [(45.94, 3.66), (45.89, 3.75)],
+    "Forez": [(45.80, 3.76), (45.65, 3.81), (45.47, 3.88)],
+    "Livradois": [(45.55, 3.62), (45.42, 3.62)],
+    "Margeride": [(45.02, 3.32), (44.70, 3.48)],
+    "Chaîne des Puys": [(45.86, 2.96), (45.68, 2.95)],
+    "Monts Dore": [(45.62, 2.84), (45.528, 2.81)],
+    "Cantal": [(45.13, 2.60), (45.11, 2.68), (45.058, 2.76)],
+}
 
 
 def vers_mercator(xy: np.ndarray) -> np.ndarray:
@@ -77,20 +112,11 @@ def telecharger(url: str, params: dict) -> bytes:
         try:
             with urllib.request.urlopen(adresse, timeout=60) as reponse:
                 return reponse.read()
-        except (urllib.error.URLError, TimeoutError):
+        except (urllib.error.URLError, http.client.HTTPException, OSError):
             if essai == 4:
                 raise
             time.sleep(2**essai)
     raise AssertionError
-
-
-def zone_etude():
-    """Communes du référentiel et leurs alentours, en Mercator."""
-
-    with (RACINE / "campagnes" / "referentiel" / "communes_geo.csv").open(encoding="utf-8") as f:
-        points = np.array([(float(l["longitude"]), float(l["latitude"])) for l in csv.DictReader(f)])
-    facteur = 1 / math.cos(math.radians(points[:, 1].mean()))
-    return MultiPoint(vers_mercator(points)).buffer(MARGE_KM * 1000 * facteur), facteur
 
 
 def altitudes(x0: float, y0: float, largeur: int, hauteur: int) -> np.ndarray:
@@ -102,29 +128,33 @@ def altitudes(x0: float, y0: float, largeur: int, hauteur: int) -> np.ndarray:
     return np.frombuffer(donnees, "<f4").reshape(hauteur, largeur)[::-1]  # première ligne au sud
 
 
-def massifs(zone, facteur: float) -> list[Polygon]:
-    marge = 2 * RAYON_KM * 1000 * facteur
-    x0, y0, x1, y1 = zone.bounds
-    x0, y0 = math.floor((x0 - marge) / PAS) * PAS, math.floor((y0 - marge) / PAS) * PAS
-    alt = altitudes(x0, y0, math.ceil((x1 + marge - x0) / PAS), math.ceil((y1 + marge - y0) / PAS))
-    absent = alt < -100  # hors de France
-    proche = ndimage.distance_transform_edt(absent, return_distances=False, return_indices=True)
-    lisse = ndimage.gaussian_filter(alt[tuple(proche)], 2)
-    rayon = round(RAYON_KM * 1000 * facteur / PAS)
-    gy, gx = np.ogrid[-rayon : rayon + 1, -rayon : rayon + 1]
-    fond = ndimage.gaussian_filter(ndimage.minimum_filter(lisse, footprint=np.hypot(gx, gy) <= rayon), rayon / 2)
-    relief = np.where(absent, 0, lisse - fond)
-    niveau = ndimage.gaussian_filter(np.minimum(relief - HAUTEUR, lisse - ALTITUDE_MIN), 2)
+def tracer_cretes() -> list[LineString]:
+    """Relie les points de passage en restant sur les hauteurs, en degrés (lon, lat)."""
 
-    surface_min = SURFACE_MIN_KM2 * 1e6 * facteur**2
-    generateur = contourpy.contour_generator(z=niveau, fill_type="OuterOffset")
-    retenus = []
-    for points, debuts in zip(*generateur.filled(0, 1e9)):
-        anneaux = [points[a:b] * PAS + (x0 + PAS / 2, y0 + PAS / 2) for a, b in zip(debuts, debuts[1:])]
-        trous = [t for t in anneaux[1:] if Polygon(t).area > surface_min / 2]
-        forme = Polygon(anneaux[0], trous).simplify(PAS).buffer(0).intersection(zone)
-        retenus += [p for p in getattr(forme, "geoms", [forme]) if isinstance(p, Polygon) and p.area > surface_min]
-    return retenus
+    passages = {nom: vers_mercator(np.array([(lon, lat) for lat, lon in p])) for nom, p in CRETES.items()}
+    tous = np.vstack(list(passages.values()))
+    marge = 20000
+    x0, y0 = tous.min(axis=0) - marge
+    largeur, hauteur = (math.ceil(v) for v in (tous.max(axis=0) + marge - (x0, y0)) / PAS)
+    alt = np.maximum(altitudes(x0, y0, largeur, hauteur), 0)  # hors de France : absent (-99999)
+    alt = ndimage.gaussian_filter(alt, 1)
+    sommet = ndimage.maximum_filter(alt, size=25)
+    cout = np.exp((sommet - alt) / 200)
+
+    lignes = []
+    for points in passages.values():
+        pixels = []
+        for x, y in points:
+            j, i = int((x - x0) / PAS), int((y - y0) / PAS)
+            fenetre = alt[i - ACCROCHE : i + ACCROCHE + 1, j - ACCROCHE : j + ACCROCHE + 1]
+            di, dj = np.unravel_index(fenetre.argmax(), fenetre.shape)
+            pixels.append((i - ACCROCHE + di, j - ACCROCHE + dj))
+        chemin = []
+        for depart, arrivee in zip(pixels, pixels[1:]):
+            chemin += route_through_array(cout, depart, arrivee, geometric=True)[0]
+        lisse = ndimage.gaussian_filter1d(np.array(chemin, float), 6, axis=0, mode="nearest")
+        lignes.append(LineString(vers_degres(lisse[:, ::-1] * PAS + (x0 + PAS / 2, y0 + PAS / 2))))
+    return lignes
 
 
 def troncons(cadre: tuple[float, float, float, float]) -> dict[str, list]:
@@ -144,27 +174,30 @@ def troncons(cadre: tuple[float, float, float, float]) -> dict[str, list]:
         debut += TAILLE_PAGE
 
 
-def routes_dans(formes: list[Polygon]) -> list[LineString]:
-    pas = 0.5
-    arbre = STRtree(formes)
-    x0, y0, x1, y1 = unary_union(formes).bounds
+def couper(cretes: list[LineString]) -> list[LineString]:
+    """Interrompt chaque crête là où une route la franchit."""
+
+    pas = 0.25
+    arbre = STRtree(cretes)
+    x0, y0, x1, y1 = unary_union(cretes).bounds
     cadres = [
         (x, y, x + pas, y + pas)
         for x in np.arange(math.floor(x0 / pas) * pas, x1, pas) for y in np.arange(math.floor(y0 / pas) * pas, y1, pas)
         if len(arbre.query(box(x, y, x + pas, y + pas), predicate="intersects"))
     ]
-    toutes: dict[str, list] = {}
+    routes: dict[str, list] = {}
     with ThreadPoolExecutor(6) as executeur:
         for lot in executeur.map(troncons, cadres):
-            toutes.update(lot)
-    lignes = [LineString(c) for c in toutes.values()]
+            routes.update(lot)
+    lignes = [LineString(c) for c in routes.values()]
+    passages: dict[int, list] = {}
+    for i_ligne, i_crete in zip(*arbre.query(lignes, predicate="intersects")):
+        passages.setdefault(i_crete, []).append(lignes[i_ligne].intersection(cretes[i_crete]).buffer(DEMI_COUPURE))
     morceaux = []
-    for i_ligne, i_forme in zip(*arbre.query(lignes, predicate="intersects")):
-        coupe = lignes[i_ligne].intersection(formes[i_forme])
-        morceaux += [g for g in getattr(coupe, "geoms", [coupe]) if isinstance(g, LineString)]
-    fusion = linemerge(morceaux)
-    simples = [l.simplify(0.0005) for l in getattr(fusion, "geoms", [fusion])]
-    return [l for l in simples if l.length > 0.004]
+    for i, crete in enumerate(cretes):
+        reste = crete.difference(unary_union(passages[i])) if i in passages else crete
+        morceaux += [m.simplify(0.001) for m in getattr(reste, "geoms", [reste]) if m.length > LONGUEUR_MIN]
+    return morceaux
 
 
 def plat(coordonnees, decimales: int) -> list[float]:
@@ -173,20 +206,13 @@ def plat(coordonnees, decimales: int) -> list[float]:
 
 
 def main() -> None:
-    zone, facteur = zone_etude()
-    formes = [transform(p, vers_degres) for p in massifs(zone, facteur)]
-    lignes = routes_dans(formes)
-    for nom, lat, lon in NOMS:
-        if not any(p.distance(Point(lon, lat)) < 0.03 for p in formes):
-            print(f"Attention : « {nom} » est loin de tout massif tracé.")
+    lignes = couper(tracer_cretes())
     contenu = {
         "source": "IGN : altitudes de la Géoplateforme et BD CARTO, Licence Ouverte 2.0",
-        "massifs": [[plat(a.coords, 3) for a in (p.exterior, *p.interiors)] for p in formes],
-        "routes": [plat(l.coords, 4) for l in lignes],
-        "noms": [list(n) for n in NOMS],
+        "cretes": [plat(l.coords, 3) for l in lignes],
     }
     SORTIE.write_text(json.dumps(contenu, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    print(f"{len(formes)} massifs, {len(lignes)} routes : {SORTIE.stat().st_size // 1024} Ko")
+    print(f"{len(CRETES)} crêtes, {len(lignes)} traits : {SORTIE.stat().st_size // 1024} Ko")
 
 
 if __name__ == "__main__":
