@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import json
 import csv
-from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from statistics import mean
 from typing import Any
 
 from cc_formation_optimizer.config import OptimizerConfig
