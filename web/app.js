@@ -6,7 +6,7 @@
 
   const COULEURS = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22"];
 
-  const CRETE = "#6b3410";
+  const MASSIF = "#6b3410";
 
   const etat = {
     referentiel: new Map(), trajets: null, regles: null, codesTrajets: [], infoTrajets: null, departementsCharges: new Set(),
@@ -16,7 +16,7 @@
   let carte = null;
   let calqueLiens = null;
   let calqueCommunes = null;
-  let massifs = null; // lignes de crête (donnees/massifs.json) ; null si le fichier n'a pas pu être lu
+  let massifs = null; // quelques points par grand massif (donnees/massifs.json, écrit à la main) ; null si le fichier n'a pas pu être lu
   let selecteur = null; // cases à cocher de la carte (liens, massifs)
   let recadrer = true; // recadrer la carte au prochain affichage (nouveau fichier seulement)
   const BOUTONS_RESULTAT = ["telecharger-repartition", "telecharger-carte", "lancer-en-ligne"];
@@ -561,20 +561,27 @@
     $("sessions").querySelectorAll("[data-retirer]").forEach((b) => b.addEventListener("click", () => retirerSession(b.dataset.retirer)));
   }
 
-  /** [lat, lon, lat, lon…] → [[lat, lon]…] (format compact de massifs.json). */
-  function enPoints(plat) {
-    const points = [];
-    for (let i = 0; i < plat.length; i += 2) points.push([plat[i], plat[i + 1]]);
+  /** Tracé d'un massif : ses quelques points reliés par une courbe douce (angles coupés trois fois). */
+  function courbe(points) {
+    for (let tour = 0; tour < 3; tour++) {
+      const lisse = [points[0]];
+      for (let i = 1; i < points.length; i++) {
+        const [a, b] = [points[i - 1], points[i]];
+        for (const t of [0.25, 0.75]) lisse.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+      }
+      lisse.push(points[points.length - 1]);
+      points = lisse;
+    }
     return points;
   }
 
-  /** Lignes de crête, entre le fond de carte et les liens ; elles ne captent pas la souris. */
+  /** Grands massifs, entre le fond de carte et les liens ; ils ne captent pas la souris. */
   function ajouterMassifs() {
     carte.createPane("massifs").style.zIndex = 350;
     carte.getPane("massifs").style.pointerEvents = "none";
-    const cretes = L.layerGroup(massifs.cretes.map((c) => L.polyline(enPoints(c),
-      { pane: "massifs", interactive: false, color: CRETE, weight: 7, opacity: 0.85, lineCap: "butt" })));
-    selecteur.addOverlay(cretes.addTo(carte), legende("crete", "Massifs montagneux"));
+    const traits = L.layerGroup(Object.values(massifs).map((points) => L.polyline(courbe(points),
+      { pane: "massifs", interactive: false, color: MASSIF, weight: 8, opacity: 0.85, smoothFactor: 0 })));
+    selecteur.addOverlay(traits.addTo(carte), legende("massif", "Grands massifs"));
   }
 
   function legende(classe, texte) {
@@ -683,14 +690,14 @@
     XLSX.writeFile(classeur, nomRepartition());
   }
 
-  /** Lignes de crête de la carte en image, sans déborder sur le titre ni la source. */
+  /** Grands massifs de la carte en image, sans déborder sur le titre ni la source. */
   function dessinerMassifs(g, point, cadre) {
     g.save();
     g.beginPath(); g.rect(...cadre); g.clip();
-    g.lineWidth = 9; g.lineJoin = "round"; g.strokeStyle = CRETE;
-    for (const crete of massifs.cretes) {
+    g.lineWidth = 11; g.lineJoin = g.lineCap = "round"; g.strokeStyle = MASSIF;
+    for (const points of Object.values(massifs)) {
       g.beginPath();
-      enPoints(crete).forEach(([lat, lon], i) => {
+      courbe(points).forEach(([lat, lon], i) => {
         const [x, y] = point({ lat, lon });
         if (i) g.lineTo(x, y); else g.moveTo(x, y);
       });
@@ -717,7 +724,7 @@
     const y0 = legende + (hauteur - legende - (latMax - latMin) * echelle) / 2;
     const point = (c) => [x0 + (c.lon - lonMin) * kx * echelle, y0 + (latMax - c.lat) * echelle];
     const indice = new Map(resultat.sessions.map((s, i) => [s.id, i]));
-    // Lignes de crête, traits commune → lieu de formation, communes, puis lieux.
+    // Grands massifs, traits commune → lieu de formation, communes, puis lieux.
     if (massifs) dessinerMassifs(g, point, [0, legende, largeur, hauteur - legende - 50]);
     g.lineWidth = 1.5;
     for (const c of etat.communes) {
@@ -763,7 +770,7 @@
       (st.nonAffectees.length ? " ; noirs : sans session." : "."), marge, 94);
     g.font = "16px system-ui, sans-serif";
     g.fillText(`Calcul rapide du ${new Date().toLocaleDateString("fr-FR")}, avant le calcul définitif. Coordonnées : geo.api.gouv.fr.` +
-      (massifs ? " Traits marron épais : massifs, interrompus là où une route principale passe (IGN)." : ""), marge, hauteur - 24);
+      (massifs ? " Traits marron épais : grands massifs (tracé schématique)." : ""), marge, hauteur - 24);
     return toile;
   }
 
