@@ -6,7 +6,7 @@
 
   const COULEURS = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22"];
 
-  const MASSIF = "#7a3e12", ROUTE = "#1d1d1f";
+  const CRETE = "#6b3410";
 
   const etat = {
     referentiel: new Map(), trajets: null, regles: null, codesTrajets: [], infoTrajets: null, departementsCharges: new Set(),
@@ -16,8 +16,8 @@
   let carte = null;
   let calqueLiens = null;
   let calqueCommunes = null;
-  let massifs = null; // relief et routes de l'IGN (donnees/massifs.json) ; null si le fichier n'a pas pu être lu
-  let selecteur = null; // cases à cocher de la carte (liens, massifs, routes)
+  let massifs = null; // lignes de crête (donnees/massifs.json) ; null si le fichier n'a pas pu être lu
+  let selecteur = null; // cases à cocher de la carte (liens, massifs)
   let recadrer = true; // recadrer la carte au prochain affichage (nouveau fichier seulement)
   const BOUTONS_RESULTAT = ["telecharger-repartition", "telecharger-carte", "lancer-en-ligne"];
 
@@ -568,20 +568,13 @@
     return points;
   }
 
-  /** Massifs et routes qui les traversent, entre le fond de carte et les liens ; ils ne captent pas la souris. */
+  /** Lignes de crête, entre le fond de carte et les liens ; elles ne captent pas la souris. */
   function ajouterMassifs() {
     carte.createPane("massifs").style.zIndex = 350;
     carte.getPane("massifs").style.pointerEvents = "none";
-    const options = { pane: "massifs", renderer: L.canvas({ pane: "massifs" }), interactive: false };
-    const contours = L.layerGroup(massifs.massifs.map((anneaux) => L.polygon(anneaux.map(enPoints),
-      { ...options, color: MASSIF, weight: 2, fillColor: MASSIF, fillOpacity: 0.14 })));
-    for (const [nom, lat, lon] of massifs.noms) {
-      L.marker([lat, lon], { pane: "massifs", interactive: false, keyboard: false,
-        icon: L.divIcon({ className: "nom-massif", html: `<span>${echapper(nom)}</span>`, iconSize: [0, 0] }) }).addTo(contours);
-    }
-    const routes = L.layerGroup(massifs.routes.map((r) => L.polyline(enPoints(r), { ...options, color: ROUTE, weight: 1.5 })));
-    selecteur.addOverlay(contours.addTo(carte), legende("zone", "Massifs montagneux"));
-    selecteur.addOverlay(routes.addTo(carte), legende("route", "Routes principales des massifs"));
+    const cretes = L.layerGroup(massifs.cretes.map((c) => L.polyline(enPoints(c),
+      { pane: "massifs", interactive: false, color: CRETE, weight: 7, opacity: 0.85, lineCap: "butt" })));
+    selecteur.addOverlay(cretes.addTo(carte), legende("crete", "Massifs montagneux"));
   }
 
   function legende(classe, texte) {
@@ -608,8 +601,6 @@
       calqueCommunes = L.layerGroup().addTo(carte);
       selecteur = L.control.layers(null, null, { position: "bottomleft", collapsed: window.innerWidth < 700 }).addTo(carte);
       selecteur.addOverlay(calqueLiens, legende("lien", "Liens vers le lieu de formation"));
-      // Noms des massifs : illisibles sur une vue d'ensemble trop large.
-      carte.on("zoomend", () => $("carte").classList.toggle("zoom-proche", carte.getZoom() >= 8));
       if (massifs) ajouterMassifs();
     }
     viderCarte();
@@ -692,20 +683,19 @@
     XLSX.writeFile(classeur, nomRepartition());
   }
 
-  /** Massifs et routes de la carte en image, sans déborder sur le titre ni la source. */
+  /** Lignes de crête de la carte en image, sans déborder sur le titre ni la source. */
   function dessinerMassifs(g, point, cadre) {
-    const tracer = (plat) => enPoints(plat).forEach(([lat, lon], i) => {
-      const [x, y] = point({ lat, lon });
-      if (i) g.lineTo(x, y); else g.moveTo(x, y);
-    });
     g.save();
     g.beginPath(); g.rect(...cadre); g.clip();
-    g.lineWidth = 2; g.strokeStyle = MASSIF; g.fillStyle = MASSIF + "24";
-    for (const anneaux of massifs.massifs) {
-      g.beginPath(); anneaux.forEach(tracer); g.fill("evenodd"); g.stroke();
+    g.lineWidth = 9; g.lineJoin = "round"; g.strokeStyle = CRETE;
+    for (const crete of massifs.cretes) {
+      g.beginPath();
+      enPoints(crete).forEach(([lat, lon], i) => {
+        const [x, y] = point({ lat, lon });
+        if (i) g.lineTo(x, y); else g.moveTo(x, y);
+      });
+      g.stroke();
     }
-    g.lineWidth = 1.2; g.strokeStyle = ROUTE;
-    for (const route of massifs.routes) { g.beginPath(); tracer(route); g.stroke(); }
     g.restore();
   }
 
@@ -727,7 +717,7 @@
     const y0 = legende + (hauteur - legende - (latMax - latMin) * echelle) / 2;
     const point = (c) => [x0 + (c.lon - lonMin) * kx * echelle, y0 + (latMax - c.lat) * echelle];
     const indice = new Map(resultat.sessions.map((s, i) => [s.id, i]));
-    // Massifs et leurs routes, traits commune → lieu de formation, communes, puis lieux.
+    // Lignes de crête, traits commune → lieu de formation, communes, puis lieux.
     if (massifs) dessinerMassifs(g, point, [0, legende, largeur, hauteur - legende - 50]);
     g.lineWidth = 1.5;
     for (const c of etat.communes) {
@@ -773,7 +763,7 @@
       (st.nonAffectees.length ? " ; noirs : sans session." : "."), marge, 94);
     g.font = "16px system-ui, sans-serif";
     g.fillText(`Calcul rapide du ${new Date().toLocaleDateString("fr-FR")}, avant le calcul définitif. Coordonnées : geo.api.gouv.fr.` +
-      (massifs ? " Massifs (contours bruns) et leurs routes principales (traits noirs) : IGN." : ""), marge, hauteur - 24);
+      (massifs ? " Traits marron épais : massifs, interrompus là où une route principale passe (IGN)." : ""), marge, hauteur - 24);
     return toile;
   }
 
