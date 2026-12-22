@@ -26,6 +26,7 @@ Statique, sans serveur : GitHub Pages la publie depuis `web/` (`.github/workflow
 - `calcul.js` : fil de calcul (Web Worker) qui lance `proposerSessions` sans figer la page ; repli sur le calcul dans la page si le navigateur refuse.
 - `vendor/inter/` : police Inter (licence OFL), embarquée pour ne charger aucune police depuis un service tiers.
 - `donnees/` : référentiel des communes, temps de trajet IGN par département d'origine (`trajets/DD.json`, chargés selon le fichier déposé ; `trajets/index.json` donne les dates de calcul affichées par la page ; une paire au-delà de 120 min est gardée à 121), règles du modèle et estimation des trajets inconnus (droite minutes = a + b × km calée sur le cache) ; produit par `outils/web/construire_donnees.py`.
+- `donnees/massifs.json` : contours des massifs montagneux et routes principales qui les traversent (source IGN), affichés sur la carte comme repère visuel, sans effet sur le calcul ; produit par `outils/web/construire_massifs.py`.
 - `vendor/` : SheetJS et Leaflet copiés localement (aucun CDN).
 
 ## Calcul définitif
