@@ -23,7 +23,7 @@ Fichiers : `web/calcul-en-ligne.js` (chiffrement, API GitHub), `web/app.js` (ét
 
 ## Mise en place (une fois, environ 5 minutes)
 
-1. **Créer le jeton** (connecté à GitHub) avec ce lien pré-rempli : <https://github.com/settings/personal-access-tokens/new?name=Calcul+en+ligne+EAR&description=Page+web+%E2%86%92+d%C3%A9p%C3%B4t+ear-calculs&expires_in=366&contents=write>. Sous *Repository access*, choisir **Only select repositories** → `ear-calculs` (le lien ne peut pas le pré-choisir), puis *Generate token* et copier le jeton (`github_pat_…`).
+1. **Créer le jeton** (connecté à GitHub) avec ce lien pré-rempli : <https://github.com/settings/personal-access-tokens/new?name=Calcul+en+ligne+EAR&description=Page+web+%E2%86%92+d%C3%A9p%C3%B4t+ear-calculs&expires_in=366&contents=write>. Sous *Repository access*, choisir **Only select repositories** → `ear-calculs` (le lien ne peut pas le pré-choisir). **Vérifier le champ *Expiration*** : malgré `expires_in=366` dans le lien, GitHub a proposé 30 jours le 22/12/2026 ; choisir *Custom* et une date dans un an (le maximum). Puis *Generate token* et copier le jeton (`github_pat_…`).
 2. **Le chiffrer** : ouvrir `web/acces.html` (sur la page publique : `…/acces.html`), coller le jeton, cliquer sur « Vérifier et chiffrer ». La page vérifie le jeton auprès de GitHub, puis affiche le **mot de passe** et l'**accès chiffré**.
 3. Placer l'accès chiffré dans `web/donnees/acces.json` (ou l'envoyer à Claude), puis republier la page publique.
 4. Envoyer le mot de passe par e-mail aux personnes autorisées.
@@ -32,7 +32,7 @@ Fichiers : `web/calcul-en-ligne.js` (chiffrement, API GitHub), `web/app.js` (ét
 
 - **Suivre** : onglet *Actions* du dépôt `ear-calculs` ; un calcul en échec envoie un e-mail de GitHub à Timo. Les demandes et résultats sont dans `demandes/`.
 - **Changer le mot de passe** (par exemple si une personne ne doit plus avoir accès) : supprimer le jeton, en créer un nouveau et refaire les étapes 2 à 4.
-- **Renouveler le jeton** avant son expiration (un an au plus) : même chose.
+- **Renouveler le jeton** avant son expiration (date visible dans GitHub → Settings → Fine-grained tokens ; GitHub prévient aussi par e-mail) : même chose. La page signale un jeton expiré par « Accès refusé par GitHub ».
 - **Modifier l'action** : changer `code/calcul-en-ligne/depot-calculs/` dans ce dépôt, puis recopier `calcul.yml` et `README.md` dans `ear-calculs` ; `executer.py` suit la republication du dépôt public.
 
 ## Limites
