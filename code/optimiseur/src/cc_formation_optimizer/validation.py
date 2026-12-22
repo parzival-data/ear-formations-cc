@@ -89,6 +89,7 @@ def validate_solution(
     _validate_pc_to_tpc_asymmetry(solution)
     _validate_travel_and_compatibility(solution, model_bundle, config)
     _validate_session_types(solution)
+    _validate_imposed_places(solution, config)
     _validate_mixing(solution, model_bundle, config)
     _validate_objective(solution, model_bundle, config, tolerance)
 
@@ -103,6 +104,7 @@ def validate_solution(
             "travel",
             "compatibility",
             "session_type",
+            "imposed_places",
             "mixing",
             "objective",
         ),
@@ -204,6 +206,14 @@ def _validate_session_types(solution: ExtractedSolution) -> None:
     for session in solution.sessions:
         if session.type_session not in {"PC", "TPC"}:
             raise SolutionValidationError(f"Type de session invalide pour {session.id_session}: {session.type_session}.")
+
+
+def _validate_imposed_places(solution: ExtractedSolution, config: OptimizerConfig) -> None:
+    opened = {(session.code_pivot, session.type_session) for session in solution.sessions}
+    for place in config.parameters.imposed_places:
+        types = (place.session_type,) if place.session_type else ("PC", "TPC")
+        if not any((place.commune_id, session_type) in opened for session_type in types):
+            raise SolutionValidationError(f"Lieu impose sans session: {place.commune_id}.")
 
 
 def _validate_mixing(solution: ExtractedSolution, model_bundle: ModelBundle, config: OptimizerConfig) -> None:

@@ -131,6 +131,22 @@ class EligibilityCosts:
 
 
 @dataclass(frozen=True)
+class ImposedPlace:
+    """Lieu de formation impose par l'utilisateur (contrainte C-10).
+
+    Attributes
+    ----------
+    commune_id : str
+        Code de la commune ou une session doit etre ouverte.
+    session_type : str | None
+        ``PC`` ou ``TPC`` ; ``None`` laisse le solveur choisir.
+    """
+
+    commune_id: str
+    session_type: str | None = None
+
+
+@dataclass(frozen=True)
 class ModelParameters:
     """Parametres metier suivant les notations de la modelisation.
 
@@ -152,6 +168,8 @@ class ModelParameters:
         Poids de l'objectif CP-SAT.
     eligibility_costs : EligibilityCosts
         Regles de calcul des couts d'eligibilite des pivots.
+    imposed_places : tuple[ImposedPlace, ...]
+        Lieux ou au moins une session doit etre ouverte (vide par defaut).
     """
 
     T: int
@@ -162,6 +180,7 @@ class ModelParameters:
     pivot_slots: PivotSlots
     objective_weights: ObjectiveWeights
     eligibility_costs: EligibilityCosts
+    imposed_places: tuple[ImposedPlace, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -387,7 +406,26 @@ def _parse_parameters(raw: dict[str, Any]) -> ModelParameters:
             infinity=_require_int(costs_raw, "infinity"),
             population_bands=bands,
         ),
+        imposed_places=_parse_imposed_places(raw.get("lieux_imposes")),
     )
+
+
+def _parse_imposed_places(raw: Any) -> tuple[ImposedPlace, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ConfigError("Le champ lieux_imposes doit etre une liste.")
+    places: list[ImposedPlace] = []
+    for item in raw:
+        if not isinstance(item, dict) or not isinstance(item.get("code"), str):
+            raise ConfigError("Chaque lieu impose doit avoir un code commune entre guillemets (ex. code: '01004').")
+        session_type = item.get("type")
+        if session_type not in (None, "PC", "TPC"):
+            raise ConfigError(f"Type de session invalide pour le lieu impose {item['code']}: {session_type}.")
+        place = ImposedPlace(item["code"], session_type)
+        if place not in places:
+            places.append(place)
+    return tuple(places)
 
 
 def _parse_eligibility_band(raw: Any) -> EligibilityBand:

@@ -19,11 +19,11 @@ ANNEE = datetime.now(UTC).year + 1
 
 
 def demande(racine: Path, ident: str = ID, *, annee=ANNEE, regles=None, fichier="communes_ear{a}.csv",
-            contenu=b"Code commune;Commune;Categorie\n01001;A;PC\n", cree="2026-12-22T10:00:00Z") -> Path:
+            contenu=b"Code commune;Commune;Categorie\n01001;A;PC\n", cree="2026-12-22T10:00:00Z", **autres) -> Path:
     dossier = racine / "demandes" / ident
     dossier.mkdir(parents=True)
     corps = {"annee": annee, "regles": regles or {"T": 50, "Q": 14, "L": 6, "f": 40, "k": 5},
-             "remarque": "", "cree": cree}
+             "remarque": "", "cree": cree, **autres}
     (dossier / "demande.json").write_text(json.dumps(corps))
     if fichier:
         (dossier / fichier.format(a=annee)).write_bytes(contenu)
@@ -56,6 +56,17 @@ def test_calcul_reussi(tmp_path):
     assert len(publies) == 2  # « en cours » publié avant le calcul, puis l'état final
 
 
+def test_lieux_imposes_transmis(tmp_path):
+    recus = []
+
+    def lancer(fichier, annee, parametres, racine, *, campagnes, afficher):
+        recus.extend(str(lieu) for lieu in parametres.lieux_imposes)
+        return 1
+    lieux = [{"code": "01001", "type": None}, {"code": "2A004", "type": "TPC"}, {"code": "01001", "type": None}]
+    executer.traiter(demande(tmp_path, lieux_imposes=lieux), tmp_path, lancer, lambda m: None)
+    assert recus == ["01001", "2A004:TPC"]
+
+
 def test_calcul_arrete(tmp_path):
     dossier = demande(tmp_path)
     executer.traiter(dossier, tmp_path, faux_lancer(1), lambda m: None)
@@ -78,6 +89,9 @@ def test_panne_du_calcul_signalee(tmp_path):
     ({"regles": {"T": 50, "Q": 5, "L": 6, "f": 40, "k": 5}}, "minimum"),
     ({"regles": {"T": "50", "Q": 14, "L": 6, "f": 40, "k": 5}}, "règle T"),
     ({"regles": {"T": True, "Q": 14, "L": 6, "f": 40, "k": 5}}, "règle T"),
+    ({"lieux_imposes": "01001"}, "lieux"),
+    ({"lieux_imposes": [{"code": "../x", "type": None}]}, "lieu"),
+    ({"lieux_imposes": [{"code": "01001", "type": "XX"}]}, "lieu"),
     ({"fichier": "communes.exe"}, "fichier"),
     ({"fichier": None}, "fichier"),
     ({"contenu": b""}, "vide"),

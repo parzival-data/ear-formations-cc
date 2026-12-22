@@ -12,7 +12,7 @@
   const etat = {
     referentiel: new Map(), trajets: null, regles: null, codesTrajets: [], infoTrajets: null, departementsCharges: new Set(),
     objectifAuto: null, recherche: null,
-    nomFichier: "", annee: null, communes: [], params: {}, sessions: [], modele: null, resultat: null, compteur: 0,
+    nomFichier: "", annee: null, communes: [], params: {}, imposes: [], sessions: [], modele: null, resultat: null, compteur: 0,
   };
   let carte = null;
   let calque = null;
@@ -202,6 +202,8 @@
       (api ? ` Population prise sur geo.api.gouv.fr pour ${api} commune(s).` : "")]].concat(liste));
     Object.assign(etat, { communes, annee, nomFichier: attendu });
     recadrer = true;
+    etat.imposes = etat.imposes.filter((l) => communes.some((c) => c.code === l.code));
+    afficherImposes();
     remplirListeCommunes();
     $("noms-fichiers").textContent = `(${nomCommunesCsv()} et ${nomRepartition()})`;
     ["etape-sessions", "etape-envoi"].forEach((id) => ($(id).hidden = false));
@@ -248,7 +250,7 @@
 
   /** Proposition dans un fil à part (calcul.js) ; dans la page elle-même si le navigateur le refuse. */
   function calculerProposition(numero) {
-    const donnees = { communes: etat.communes, minutes: etat.trajets.minutes, regles: etat.regles, params: { ...etat.params } };
+    const donnees = { communes: etat.communes, minutes: etat.trajets.minutes, regles: etat.regles, params: paramsCalcul() };
     const dansLaPage = () => new Promise((ok) => setTimeout(() => {
       const p = M.proposerSessions(M.construireModele(donnees.communes, etat.trajets, donnees.regles, donnees.params));
       ok({ sessions: p.sessions, recherche: p.recherche });
@@ -294,7 +296,7 @@
     calculerProposition(numero)
       .then((proposition) => {
         if (numero !== numeroCalcul) return; // un calcul plus récent a été lancé
-        etat.modele = M.construireModele(etat.communes, etat.trajets, etat.regles, etat.params);
+        etat.modele = M.construireModele(etat.communes, etat.trajets, etat.regles, paramsCalcul());
         etat.sessions = proposition.sessions.map((s) => ({ ...s }));
         etat.resultat = M.reaffecter(etat.modele, etat.sessions);
         etat.recherche = proposition.recherche;
@@ -315,12 +317,70 @@
       .map((c) => `<option value="${echapper(`${c.nom} (${c.code})`)}"></option>`).join("");
   }
 
-  function ajouterSession() {
-    const saisie = $("nouveau-pivot").value.trim();
+  /** Règles et lieux imposés, tels que le moteur les attend. */
+  function paramsCalcul() {
+    return { ...etat.params, imposes: etat.imposes.map((l) => ({ ...l })) };
+  }
+
+  function refuserSaisie(champ, message) {
+    champ.setCustomValidity(message);
+    champ.reportValidity();
+    champ.addEventListener("input", () => champ.setCustomValidity(""), { once: true });
+  }
+
+  /** Commune du fichier écrite dans un champ (« Nom (code) », code ou nom), ou null après un message. */
+  function communeSaisie(champ) {
+    const saisie = champ.value.trim();
     const code = (saisie.match(/\(([0-9AB]{5})\)$/) || [])[1] || saisie;
-    const commune = etat.communes.find((c) => c.code === code || c.nom.toLowerCase() === saisie.toLowerCase());
-    if (!commune) { $("nouveau-pivot").setCustomValidity("Commune absente du fichier"); $("nouveau-pivot").reportValidity(); return; }
-    $("nouveau-pivot").setCustomValidity("");
+    let trouvees = etat.communes.filter((c) => c.code === code);
+    if (!trouvees.length) trouvees = etat.communes.filter((c) => c.nom.toLowerCase() === saisie.toLowerCase());
+    if (trouvees.length === 1) return trouvees[0];
+    refuserSaisie(champ, trouvees.length ? "Plusieurs communes portent ce nom : choisissez-la dans la liste" : "Commune absente du fichier");
+    return null;
+  }
+
+  function nomCommune(code) {
+    const c = etat.communes.find((x) => x.code === code);
+    return c ? `${c.nom} (${c.code})` : code;
+  }
+
+  function imposerLieu() {
+    const champ = $("lieu-impose");
+    const commune = communeSaisie(champ);
+    if (!commune) return;
+    const lieu = { code: commune.code, type: $("type-impose").value || null };
+    if (etat.modele && !M.typesImposes(etat.modele, lieu).length) {
+      refuserSaisie(champ, `Commune trop petite (${commune.population} habitants) pour une session PC : choisissez TPC`);
+      return;
+    }
+    etat.imposes = etat.imposes.filter((l) => l.code !== lieu.code).concat([lieu]);
+    champ.value = "";
+    afficherImposes();
+    proposer();
+  }
+
+  function afficherImposes() {
+    const zone = $("lieux-imposes");
+    zone.replaceChildren(...etat.imposes.map((lieu) => {
+      const li = document.createElement("li");
+      li.className = "ok";
+      li.append(`${nomCommune(lieu.code)}${lieu.type ? `, session ${lieu.type}` : ""} `);
+      const bouton = Object.assign(document.createElement("button"), { className: "second", textContent: "Ne plus imposer" });
+      bouton.setAttribute("aria-label", `Ne plus imposer ${nomCommune(lieu.code)}`);
+      bouton.addEventListener("click", () => {
+        etat.imposes = etat.imposes.filter((l) => l.code !== lieu.code);
+        afficherImposes();
+        proposer();
+      });
+      li.append(bouton);
+      return li;
+    }));
+    if (etat.imposes.length) $("imposer").open = true;
+  }
+
+  function ajouterSession() {
+    const commune = communeSaisie($("nouveau-pivot"));
+    if (!commune) return;
     etat.compteur += 1;
     etat.sessions.push({ id: `N${etat.compteur}_${commune.code}`, pivot: commune.code, type: $("nouveau-type").value });
     $("nouveau-pivot").value = "";
@@ -333,8 +393,8 @@
   }
 
   function recalculer(reconstruire) {
-    if (reconstruire || !etat.modele) etat.modele = M.construireModele(etat.communes, etat.trajets, etat.regles, etat.params);
-    etat.modele.params = etat.params;
+    if (reconstruire || !etat.modele) etat.modele = M.construireModele(etat.communes, etat.trajets, etat.regles, paramsCalcul());
+    etat.modele.params = paramsCalcul();
     $("lieux-modifies").hidden = false;
     if (!etat.sessions.length) {
       $("bilan").innerHTML = messages([["erreur", "Aucune session : ajoutez au moins une session."]]);
@@ -488,7 +548,8 @@
       return `<tr><td><span class="pastille" style="background:${couleur(i)}"></span>${echapper(pivot.nom)} <small>(${pivot.code})</small></td>
         <td>${session.type}</td><td class="n">${resultat.charge.get(session.id)}</td><td class="n">${membres.length}</td>
         <td class="n">${maxT} min</td><td>${echapper(pivot.territoire)}</td>
-        <td><button class="second" data-retirer="${echapper(session.id)}" aria-label="Retirer la session de ${echapper(pivot.nom)}">Retirer</button></td></tr>`;
+        <td>${M.estImposee(modele, resultat.sessions, session) ? "Lieu imposé"
+    : `<button class="second" data-retirer="${echapper(session.id)}" aria-label="Retirer la session de ${echapper(pivot.nom)}">Retirer</button>`}</td></tr>`;
     });
     $("sessions").innerHTML = `<table><thead><tr><th>Lieu de formation</th><th>Pour les communes</th><th>Coordonnateurs</th><th>Communes rattachées</th><th>Trajet max</th><th>Territoire</th><th><span class="invisible">Action</span></th></tr></thead><tbody>${lignes.join("")}</tbody></table>`;
     $("sessions").querySelectorAll("[data-retirer]").forEach((b) => b.addEventListener("click", () => retirerSession(b.dataset.retirer)));
@@ -689,6 +750,8 @@
       `- ${nomRepartition()} (répartition provisoire)`,
       "",
       `Règles : trajet max ${p.T} min, ${p.L} à ${p.Q} coordonnateurs par session, ${p.f} sessions PC et ${p.k} sessions TPC au plus.`,
+      ...(etat.imposes.length ? [`Lieux imposés : ${etat.imposes.map((l) => `${nomCommune(l.code)}${l.type ? ` en ${l.type}` : ""}`).join(", ")}`
+        + ` [${etat.imposes.map((l) => `--lieu ${l.code}${l.type ? `:${l.type}` : ""}`).join(" ")}]`] : []),
       `Répartition provisoire : ${etat.resultat.sessions.length} sessions, trajet moyen ${virgule(s.moyen)} min, max ${s.max} min, ${s.nonAffectees.length} commune(s) sans session.`,
       `Qualité : ${NIVEAUX[M.controlerSolution(etat.modele, etat.resultat).niveau][1]} (score ${Math.round(etat.resultat.objectif.total)}).`,
       `Trajets IGN calculés jusqu'au ${dateFr(etat.infoTrajets.date_max)}.`,
@@ -758,6 +821,7 @@
       const demande = {
         annee: etat.annee === M.ESSAI ? "essai" : etat.annee,
         regles: { T: p.T, Q: p.Q, L: p.L, f: p.f, k: p.k },
+        lieux_imposes: etat.imposes,
         remarque: $("remarque").value.trim().slice(0, 1000),
         cree: new Date().toISOString(),
         communes: etat.communes.length,
@@ -860,6 +924,7 @@
     });
     entree.addEventListener("change", () => { if (entree.files[0]) traiterFichier(entree.files[0]); entree.value = ""; });
     $("ajouter").addEventListener("click", ajouterSession);
+    $("ajouter-impose").addEventListener("click", imposerLieu);
     $("reproposer").addEventListener("click", proposer);
     $("telecharger-repartition").addEventListener("click", telechargerRepartition);
     $("telecharger-carte").addEventListener("click", telechargerCarte);

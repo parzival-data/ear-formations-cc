@@ -14,6 +14,7 @@ LIBELLES: dict[str, str] = {
     "f": "Nombre maximal de sessions pour les communes PC",
     "k": "Nombre maximal de sessions pour les communes TPC",
     "B": "Nombre total de sessions (PC + TPC)",
+    "lieux_imposes": "Lieux de formation imposés",
     "remarque": "Remarque",
 }
 

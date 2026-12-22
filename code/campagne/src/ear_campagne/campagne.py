@@ -23,8 +23,10 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
+from ear_campagne.classeur import ecrire_classeur
 from ear_campagne.communes import ESSAI, Anomalie, controler_fichier, verifier_nom_fichier
 from ear_campagne.libelles import LIBELLES, VALEURS_PAR_DEFAUT
+from ear_campagne.lieux import LieuImpose, controler_lieux, controler_portee
 from ear_campagne.referentiel import (
     CommuneEnrichie,
     Referentiel,
@@ -56,6 +58,7 @@ class Parametres:
     f: int = VALEURS_PAR_DEFAUT["f"]
     k: int = VALEURS_PAR_DEFAUT["k"]
     remarque: str = ""
+    lieux_imposes: list[LieuImpose] = field(default_factory=list)
 
     @property
     def B(self) -> int:
@@ -260,6 +263,13 @@ def ecrire_entrees_optimiseur(
     return chemin_communes, chemin_trajets
 
 
+def lire_config_reference(racine: Path) -> dict:
+    import yaml
+
+    source = racine / "code" / "optimiseur" / "config" / "config_ear2027.yaml"
+    return yaml.safe_load(source.read_text(encoding="utf-8"))
+
+
 def ecrire_config(
     racine: Path, calcul: Path, parametres: Parametres, chemin_communes: Path,
     chemin_trajets: Path, temps_limite: int | None,
@@ -268,8 +278,7 @@ def ecrire_config(
 
     import yaml
 
-    source = racine / "code" / "optimiseur" / "config" / "config_ear2027.yaml"
-    config = yaml.safe_load(source.read_text(encoding="utf-8"))
+    config = lire_config_reference(racine)
     config["metadata"]["name"] = f"campagne_{calcul.name}"
     config["inputs"]["communes_path"] = str(chemin_communes.resolve())
     config["inputs"]["travel_times_path"] = str(chemin_trajets.resolve())
@@ -278,6 +287,8 @@ def ecrire_config(
     config["parameters"]["Q"] = parametres.Q
     config["parameters"]["L"] = parametres.L
     config["parameters"]["formation_budgets"] = {"B": parametres.B, "f": parametres.f, "k": parametres.k}
+    if parametres.lieux_imposes:
+        config["parameters"]["lieux_imposes"] = [{"code": l.code, "type": l.type} for l in parametres.lieux_imposes]
     if temps_limite is not None:
         config["solver"]["time_limit_seconds"] = temps_limite
     config["exports"]["output_dir"] = str((calcul / "optimiseur").resolve())
@@ -291,6 +302,8 @@ def ecrire_parametres(chemin: Path, annee: int | str, parametres: Parametres, fi
     for cle in ("T", "Q", "L", "f", "k", "B"):
         lignes.append(f"# {LIBELLES[cle]}")
         lignes.append(f"{cle}: {getattr(parametres, cle)}")
+    lieux = ", ".join(f'"{lieu}"' for lieu in parametres.lieux_imposes)
+    lignes += [f"# {LIBELLES['lieux_imposes']}", f"lieux_imposes: [{lieux}]"]
     remarque = parametres.remarque.replace('"', "'")
     lignes += [f"# {LIBELLES['remarque']}", f'remarque: "{remarque}"']
     chemin.write_text("\n".join(lignes) + "\n", encoding="utf-8")
@@ -333,12 +346,13 @@ def lire_assouplissements(calcul: Path) -> tuple[bool | None, list[str]]:
     return True, regles
 
 
-def ranger_resultats(calcul: Path, resultats: Path, annee: int | str) -> list[str]:
-    """Copie classeur, carte et rapport sous des noms metier ; renvoie les absents."""
+def ranger_resultats(
+    calcul: Path, resultats: Path, annee: int | str, lieux: list[LieuImpose], assouplies: list[str]
+) -> list[str]:
+    """Écrit le classeur métier, copie carte et rapport sous des noms metier ; renvoie les absents."""
 
     sortie = calcul / "optimiseur"
     correspondance = {
-        sortie / "solutions" / "solution_formations.xlsx": f"repartition_{etiquette(annee)}.xlsx",
         sortie / "maps" / "solution_map.html": f"carte_{etiquette(annee)}.html",
         sortie / "reports" / "rapport_solution.md": f"rapport_{etiquette(annee)}.md",
     }
@@ -349,6 +363,12 @@ def ranger_resultats(calcul: Path, resultats: Path, annee: int | str) -> list[st
             shutil.copy2(source, resultats / nom)
         else:
             absents.append(nom)
+    classeur = f"repartition_{etiquette(annee)}.xlsx"
+    if (sortie / "solutions" / "sessions.csv").exists():
+        titre = "Formations des coordonnateurs communaux : " + ("essai" if annee == ESSAI else f"EAR {annee}")
+        ecrire_classeur(sortie, resultats / classeur, titre, lieux, assouplies)
+    else:
+        absents.insert(0, classeur)
     return absents
 
 
@@ -422,12 +442,27 @@ def lancer_campagne(
     afficher(f"1/3 Fichier accepté : {len(bilan.communes)} communes ({pc} PC, {len(bilan.communes) - pc} TPC)")
     journal.append(f"- Communes : {len(bilan.communes)} ({pc} PC, {len(bilan.communes) - pc} TPC)")
 
+    lieux = parametres.lieux_imposes
+    if lieux:
+        regles = lire_config_reference(racine)["parameters"]
+        anomalies = controler_lieux(lieux, bilan.communes, regles, parametres.f, parametres.k)
+        if anomalies:
+            return arreter("Lieux imposés impossibles.", anomalies)
+        noms = {c.code_commune: c.nom_commune for c in bilan.communes}
+        texte = ", ".join(noms[l.code] + (f" ({l.type})" if l.type else "") for l in lieux)
+        afficher(f"Lieux imposés : {texte}")
+        journal.append(f"- Lieux imposés : {texte}")
+
     paires, rapport, anomalies = trajets_depuis_cache(bilan.communes, racine, parametres.T, hors_ligne=hors_ligne)
     if anomalies:
         return arreter("Temps de trajet incomplets.", anomalies)
     afficher(f"2/3 Trajets : {len(paires)} paires à {parametres.T} min au plus "
              f"({rapport['cached']} candidats en cache, {rapport.get('computed', 0)} calculés)")
     journal.append(f"- Trajets : {len(paires)} paires utilisées, {rapport.get('computed', 0)} calculés à l'IGN")
+    if lieux:
+        anomalies = controler_portee(lieux, bilan.communes, paires, regles, parametres.T, parametres.L)
+        if anomalies:
+            return arreter("Lieux imposés impossibles.", anomalies)
     chemin_communes, chemin_trajets = ecrire_entrees_optimiseur(calcul, bilan.communes, paires)
     config = ecrire_config(racine, calcul, parametres, chemin_communes, chemin_trajets, temps_limite)
 
@@ -439,14 +474,15 @@ def lancer_campagne(
 
     afficher("3/3 Optimisation CP-SAT en cours (journal : calcul/optimiseur.log)…")
     code_retour = optimiser(racine, config, calcul)
-    absents = ranger_resultats(calcul, dossier / "resultats", annee)
     duree = round((time.monotonic() - debut) / 60, 1)
     journal.append(f"- Durée : {duree} min")
     trouvee, assouplies = lire_assouplissements(calcul)
+    absents = ranger_resultats(calcul, dossier / "resultats", annee, lieux, assouplies)
     if trouvee is False:
         return arreter("Aucune répartition ne respecte les règles, même légèrement assouplies.",
                        [Anomalie("essayer plus de sessions, un trajet maximal plus long ou un minimum "
-                                 "de coordonnateurs par session plus bas")])
+                                 "de coordonnateurs par session plus bas"
+                                 + (", ou moins de lieux imposés" if lieux else ""))])
     if code_retour != 0 or absents:
         return arreter("Optimisation sans résultat complet (voir calcul/optimiseur.log).",
                        [Anomalie(f"fichier absent : {nom}") for nom in absents])

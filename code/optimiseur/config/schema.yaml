@@ -85,6 +85,8 @@ parameters:
     - pivot_slots
     - objective_weights
     - eligibility_costs
+  optional:
+    lieux_imposes: "Lieux ou au moins une session doit etre ouverte (C-10) : liste de {code, type}, type PC, TPC ou null."
   nested:
     formation_budgets:
       required: [B, f, k]

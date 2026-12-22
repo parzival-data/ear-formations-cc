@@ -592,6 +592,29 @@
   }
 
 
+  // ------------------------------------------------------ lieux imposés
+
+  /** Types de session permis dans un lieu imposé : une commune trop petite n'accueille que du TPC. */
+  function typesImposes(modele, lieu) {
+    const petite = modele.ePC.get(lieu.code) >= modele.regles.eligibility_costs.infinity;
+    if (petite) return lieu.type === "PC" ? [] : ["TPC"];
+    return lieu.type ? [lieu.type] : ["PC", "TPC"];
+  }
+
+  /** Lieux imposés (params.imposes : [{ code, type }]) sans session du bon type. */
+  function imposesManquants(modele, sessions) {
+    return (modele.params.imposes || []).filter((lieu) => {
+      const types = typesImposes(modele, lieu);
+      return !sessions.some((s) => s.pivot === lieu.code && types.includes(s.type));
+    });
+  }
+
+  /** Vrai si retirer cette session laisserait un lieu imposé sans session. */
+  function estImposee(modele, sessions, session) {
+    if (!(modele.params.imposes || []).some((lieu) => lieu.code === session.pivot)) return false;
+    return imposesManquants(modele, sessions.filter((s) => s.id !== session.id)).length > imposesManquants(modele, sessions).length;
+  }
+
   // ------------------------------------------------ contrôle de la solution
 
   /**
@@ -659,6 +682,10 @@
         grave: true, detail: `${Math.round(objectif.total)}`,
       },
     ];
+    if ((modele.params.imposes || []).length) {
+      const manquants = imposesManquants(modele, resultat.sessions).map((lieu) => modele.parCode.get(lieu.code).nom);
+      controles.push({ libelle: "Une session dans chaque lieu imposé", ok: !manquants.length, grave: true, detail: `${manquants.length} sans session${extrait(manquants)}` });
+    }
     const partEstimee = cc ? ccEstimes / cc : 0;
     const graves = controles.filter((c) => !c.ok && c.grave).length;
     const legers = controles.filter((c) => !c.ok && !c.grave).length;
@@ -774,8 +801,15 @@
     // 1. Couverture gloutonne.
     let sessions = [];
     const seuls = new Map(codes.map((c) => [c, modele.q.get(c)]));
-    while (seuls.size) {
-      const s = meilleureOuverture(seuls, sessions);
+    const imposees = [];
+    for (const lieu of modele.params.imposes || []) {
+      if (!imposesManquants(modele, imposees).includes(lieu)) continue;
+      const permis = typesImposes(modele, lieu);
+      const type = permis.find((t) => types(imposees).includes(t)) || permis[0];
+      if (type) imposees.push(nouvelle(lieu.code, type));
+    }
+    while (seuls.size || imposees.length) {
+      const s = imposees.shift() || meilleureOuverture(seuls, sessions);
       if (!s) break;
       sessions.push(s);
       let cc = 0;
@@ -792,7 +826,7 @@
     const essayer = (candidates) => {
       if (!candidates.length) return false;
       const r2 = evaluerRapide(modele, candidates);
-      if (r2.score < r.score) {
+      if (r2.score < r.score && imposesManquants(modele, r2.sessions).length <= imposesManquants(modele, r.sessions).length) {
         r = r2;
         return true;
       }
@@ -805,6 +839,7 @@
         const n = compterPivots(r.sessions);
         let change = false;
         const deplacees = r.sessions.map((s) => {
+          if (estImposee(modele, r.sessions, s)) return s;
           const membres = codes.filter((c) => r.affectation.get(c) === s.id);
           const cout = (p) => {
             const e = eligibilite(p, s.type);
@@ -865,7 +900,8 @@
     // 7. Réaffectation complète ; une session restée sous le minimum est fermée si c'est mieux.
     let resultat = reaffecter(modele, r.sessions);
     for (let garde = 0; garde < 3 && resultat.deficits.size; garde++) {
-      const id = resultat.deficits.keys().next().value;
+      const id = [...resultat.deficits.keys()].find((x) => !estImposee(modele, resultat.sessions, resultat.sessions.find((s) => s.id === x)));
+      if (id === undefined) break;
       const autre = reaffecter(modele, resultat.sessions.filter((x) => x.id !== id));
       if (scoreRepartition(modele, autre) >= scoreRepartition(modele, resultat)) break;
       resultat = autre;
@@ -1049,9 +1085,13 @@
         }
       }
 
-      mouvements.sort((a, b) => b[0] - a[0]);
+      // Un mouvement qui ferme ou déplace la session d'un lieu imposé ne prend pas une évaluation.
+      const manquants = imposesManquants(modele, r.sessions).length;
+      const permis = (modele.params.imposes || []).length
+        ? mouvements.filter(([, , construire]) => imposesManquants(modele, construire()).length <= manquants) : mouvements;
+      permis.sort((a, b) => b[0] - a[0]);
       let ameliore = false;
-      for (const [, nature, construire] of mouvements.slice(0, parTour)) {
+      for (const [, nature, construire] of permis.slice(0, parTour)) {
         if (evaluations >= maxEvaluations || Date.now() - debut >= maxMs) break;
         evaluations++;
         if (essayer(construire())) {
@@ -1073,5 +1113,6 @@
     LIBELLES, ESSAI, PENALITE_NON_AFFECTE, normaliserEntete, controlerTableau, verifierNomFichier, texteAnomalie,
     departementDuCode, infoGeoApi, enrichir, indexerTrajets, ajouterTrajets, controlerSolution, construireModele, coutArc, resoudreFlot, reaffecter,
     calculerObjectif, distanceKm, estimerMinutes, proposerSessions, scoreRepartition, evaluerRapide,
+    typesImposes, imposesManquants, estImposee,
   };
 });
