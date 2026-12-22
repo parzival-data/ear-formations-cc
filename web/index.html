@@ -63,7 +63,7 @@
   .ligne { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
   label { display: flex; flex-direction: column; gap: 6px; font-size: .88rem; font-weight: 500; color: var(--doux); }
   input, select, textarea, button { font: inherit; letter-spacing: inherit; }
-  input[type=number], select, input[type=text], textarea { min-height: 44px; padding: 10px 14px; border: 1px solid var(--bord); border-radius: var(--rayon-petit); background: var(--champ); color: var(--texte); font-size: 1rem; transition: border-color .15s, box-shadow .15s; }
+  input[type=number], select, input[type=text], input[type=password], textarea { min-height: 44px; padding: 10px 14px; border: 1px solid var(--bord); border-radius: var(--rayon-petit); background: var(--champ); color: var(--texte); font-size: 1rem; transition: border-color .15s, box-shadow .15s; }
   input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
   input[type=number] { width: 7em; }
   textarea { width: 100%; min-height: 5em; }
@@ -252,7 +252,7 @@
         <label>Mot de passe <input type="password" id="mot-de-passe" autocomplete="current-password" spellcheck="false" size="26"></label>
         <button id="lancer-en-ligne">Lancer le calcul</button>
       </div>
-      <p class="aide">Le mot de passe vous a été donné avec l'adresse de cette page.</p>
+      <p class="aide">Le mot de passe vous a été envoyé par la personne qui vous a donné l'accès.</p>
       <p id="retour-en-ligne" role="status"></p>
     </div>
     <ul class="messages" id="calcul-indisponible"><li class="alerte">Le calcul en ligne est indisponible pour le moment : rechargez la page ou réessayez plus tard.</li></ul>
