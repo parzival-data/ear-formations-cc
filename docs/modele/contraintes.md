@@ -13,6 +13,7 @@ Contraintes **dures** : une solution qui en viole une n'est pas faisable. Toutes
 | C-07 | Ordre d'ouverture des slots | $y_{j,m+1} \le y_{jm} \;\; \forall j \in P$ | Casse les symétries entre slots d'un même pivot PC. |
 | C-08 | Pas de commune PC en session TPC | $x_{ijm} \le 1 - z_{jm} \;\; \forall i \in P$ | D-007. Jamais relâchée automatiquement. Porte sur les communes affectées, pas sur le pivot (Q02). |
 | C-09 | Définition de la mixité | $d_{jm} \ge \sum_{i \in T} q_i x_{ijm} - Q\,z_{jm}$, $d_{jm} \ge 0$ | Compte les CC TPC dans une session PC ; nul pour une session TPC. |
+| C-10 | Lieux imposés (facultative) | $\sum_m y_{jm} \ge 1 \;\; \forall j$ imposé | D-044. Écrite seulement si `parameters.lieux_imposes` n'est pas vide ; sinon le modèle est inchangé. Avec un type demandé : $\sum_m z_{jm} \ge 1$ (TPC) ou $\sum_m (y_{jm} - z_{jm}) \ge 1$ (PC). Un lieu à coût PC infini (moins de 500 habitants) est toujours imposé en TPC. Jamais relâchée. |
 
 L'admissibilité des trajets ($a_{ij}$, seuil T) et la compatibilité ($b_{ij}$) ne sont pas des contraintes écrites : elles décident quelles variables $x_{ijm}$ existent (D-008).
 

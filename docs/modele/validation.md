@@ -6,6 +6,7 @@ Après résolution, `code/optimiseur/src/cc_formation_optimizer/solution_extract
 - capacités et remplissage ([C-03](../../docs/modele/contraintes.md)) ;
 - budgets ([C-05](../../docs/modele/contraintes.md), [C-06](../../docs/modele/contraintes.md)) ;
 - absence de commune PC en session TPC ([C-08](../../docs/modele/contraintes.md)) ;
+- une session du bon type dans chaque lieu imposé ([C-10](../../docs/modele/contraintes.md)) ;
 - temps de trajet existants et ≤ T, compatibilités ;
 - cohérence de la mixité ([C-09](../../docs/modele/contraintes.md)) et objectif recalculé.
 
