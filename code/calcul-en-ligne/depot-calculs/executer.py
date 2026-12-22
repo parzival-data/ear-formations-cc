@@ -11,7 +11,7 @@ Lancé par l'action « Calcul » du dépôt des calculs, après chaque dépôt d
 5. ``etat.json`` final (« terminé » ou « échec ») avec les messages du calcul.
 
 Source de vérité : ``code/calcul-en-ligne/depot-calculs/`` du dépôt privé du stage ;
-ce fichier est recopié tel quel dans le dépôt des calculs.
+l'action l'exécute depuis la copie publique, jamais depuis le dépôt des calculs.
 """
 
 from __future__ import annotations

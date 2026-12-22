@@ -16,10 +16,10 @@ la page relit etat.json toutes les 30 s et propose les téléchargements
 
 - **Le jeton** ne vaut que pour le dépôt des calculs (droit *Contents* en écriture) : ni le dépôt privé du stage, ni le dépôt public. Il est chiffré dans `web/donnees/acces.json` (AES-GCM, clé PBKDF2-SHA-256 à 600 000 tours) par un mot de passe aléatoire de 20 caractères (environ 99 bits) : impossible à deviner, même en essayant hors ligne.
 - **Le fichier** ne va que dans le dépôt privé des calculs, qui garde l'historique des demandes.
-- **L'action** revérifie chaque demande (identifiant, année, règles, nom et taille du fichier) : rien de ce que dépose la page n'est exécuté ni collé dans une commande. Un calcul à la fois, 6 par 24 heures au plus.
-- **En cas de fuite du mot de passe** : quelqu'un pourrait lire les fichiers de communes et les résultats du dépôt des calculs, et lancer des calculs (crédit gratuit de GitHub, au plus 6 par jour). On coupe tout en supprimant le jeton.
+- **L'action** revérifie chaque demande (identifiant, année, règles, nom et taille du fichier) : rien de ce que dépose la page n'est exécuté ni collé dans une commande. Le programme `executer.py` est pris dans le dépôt public, jamais dans le dépôt des calculs, où le jeton peut écrire ; les liens symboliques y sont désactivés. Un calcul à la fois, 6 par 24 heures au plus.
+- **En cas de fuite du mot de passe** : quelqu'un pourrait en extraire le jeton, donc lire, modifier ou effacer tout le dépôt des calculs (demandes, résultats, historique) et lancer des calculs. La limite de 6 par 24 heures protège des erreurs, pas d'une personne malveillante : elle se lit dans des `etat.json` que le jeton peut modifier. Le dépôt privé du stage et le dépôt public restent hors d'atteinte. On coupe tout en supprimant le jeton.
 
-Fichiers : `web/calcul-en-ligne.js` (chiffrement, API GitHub), `web/app.js` (étape 3 et section « Calculs en ligne »), `web/acces.html` (préparation de l'accès), `code/calcul-en-ligne/depot-calculs/` (action et `executer.py`, recopiés dans le dépôt des calculs).
+Fichiers : `web/calcul-en-ligne.js` (chiffrement, API GitHub), `web/app.js` (étape 3 et section « Calculs en ligne »), `web/acces.html` (préparation de l'accès), `code/calcul-en-ligne/depot-calculs/` (action, recopiée dans le dépôt des calculs, et `executer.py`, lu dans le dépôt public).
 
 ## Mise en place (une fois, environ 5 minutes)
 
@@ -33,7 +33,7 @@ Fichiers : `web/calcul-en-ligne.js` (chiffrement, API GitHub), `web/app.js` (ét
 - **Suivre** : onglet *Actions* du dépôt `ear-calculs` ; un calcul en échec envoie un e-mail de GitHub à Timo. Les demandes et résultats sont dans `demandes/`.
 - **Changer le mot de passe** (par exemple si une personne ne doit plus avoir accès) : supprimer le jeton, en créer un nouveau et refaire les étapes 2 à 4.
 - **Renouveler le jeton** avant son expiration (un an au plus) : même chose.
-- **Modifier l'action** : changer `code/calcul-en-ligne/depot-calculs/` dans ce dépôt, puis recopier les fichiers dans `ear-calculs`.
+- **Modifier l'action** : changer `code/calcul-en-ligne/depot-calculs/` dans ce dépôt, puis recopier `calcul.yml` et `README.md` dans `ear-calculs` ; `executer.py` suit la republication du dépôt public.
 
 ## Limites
 
