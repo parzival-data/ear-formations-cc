@@ -3,11 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<!-- Adresse du relais du calcul en ligne (code/relais/, D-042). Vide : bouton masqué, envoi par e-mail seul. -->
-<meta name="relais-calcul" content="">
 <meta name="description" content="Proposer les lieux de formation des coordonnateurs communaux de l'EAR à partir d'une liste de communes, dans le navigateur.">
 <!-- Politique de contenu : scripts du site seulement ; seules sorties réseau : fond de carte et geo.api.gouv.fr. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://geo.api.gouv.fr; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' https://geo.api.gouv.fr https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='7' fill='%230f417a'/%3E%3C/svg%3E">
 <title>Formations des coordonnateurs EAR</title>
 <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
@@ -128,8 +126,12 @@
 
   /* Qualité : carte avec pastille de couleur. */
   .en-ligne { background: var(--gris); padding: 18px 22px; border-radius: var(--rayon-petit); margin: 16px 0 8px; }
-  .en-ligne[hidden] { display: none; }
+  .en-ligne[hidden], .ligne[hidden] { display: none; }
   .en-ligne h3 { margin: 0 0 4px; }
+  .demande-en-ligne { border-top: 1px solid var(--bord); padding: 14px 0; }
+  .demande-en-ligne:first-child { border-top: 0; }
+  .demande-en-ligne .gros { margin: 10px 0 0; }
+  .journal-en-ligne { margin: 8px 0 0; padding: 10px 12px; border-radius: var(--rayon-petit); background: var(--gris); font-size: .85rem; white-space: pre-wrap; max-height: 220px; overflow: auto; }
   .qualite { background: var(--gris); padding: 18px 22px; border-radius: var(--rayon-petit); margin: 16px 0; }
   .qualite p { margin: 6px 0; font-size: .94rem; }
   .qualite .badge { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; margin-left: 4px; color: var(--ok); }
@@ -233,9 +235,13 @@
   <section id="etape-envoi" hidden>
     <h2><span class="num">3</span>Envoyer le fichier pour le calcul définitif</h2>
     <div class="en-ligne" id="calcul-en-ligne" hidden>
-      <h3>Vous avez reçu un accès au calcul en ligne ?</h3>
-      <p class="aide">Lancez vous-même le calcul définitif : une page s'ouvre, vous recevez un code par e-mail, vous déposez le même fichier et le résultat arrive en 20 à 40 minutes. Sinon, envoyez le fichier par e-mail comme ci-dessous.</p>
-      <button id="ouvrir-relais">Lancer le calcul en ligne</button>
+      <h3>Vous avez reçu un mot de passe ?</h3>
+      <p class="aide">Lancez vous-même le calcul définitif : le résultat arrive plus bas sur cette page, en général en 20 à 40 minutes. Sinon, envoyez le fichier par e-mail comme ci-dessous.</p>
+      <div class="ligne">
+        <label>Mot de passe <input type="password" id="mot-de-passe" autocomplete="current-password" spellcheck="false" size="26"></label>
+        <button id="lancer-en-ligne">Lancer le calcul</button>
+      </div>
+      <p id="retour-en-ligne" role="status"></p>
     </div>
     <p class="aide">Tout se fait par e-mail, sans compte ni site à découvrir.</p>
     <ol class="etapes">
@@ -257,6 +263,15 @@
         <p>Si le bouton « Préparer l'e-mail » ne fait rien : écrivez vous-même un e-mail à cette adresse et joignez-y les deux fichiers. Aucun texte particulier n'est nécessaire.</p></li>
     </ol>
   </section>
+  <section id="etape-resultats" hidden>
+    <h2>Calculs en ligne</h2>
+    <p class="aide">Vos demandes envoyées depuis ce navigateur. La liste se met à jour toute seule toutes les 30 secondes ; vous pouvez fermer la page et revenir.</p>
+    <div class="ligne" id="deverrouiller" hidden>
+      <label>Mot de passe <input type="password" id="mot-de-passe-suivi" autocomplete="current-password" spellcheck="false" size="26"></label>
+      <button class="second" id="afficher-en-ligne">Afficher l'état</button>
+    </div>
+    <div id="liste-en-ligne"></div>
+  </section>
 </main>
 <footer>
   <div>
@@ -267,6 +282,7 @@
 <script src="vendor/xlsx.full.min.js?v=0.20.3"></script>
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="moteur.js?v=20261221"></script>
-<script src="app.js?v=20261221b"></script>
+<script src="calcul-en-ligne.js?v=20261222"></script>
+<script src="app.js?v=20261222"></script>
 </body>
 </html>

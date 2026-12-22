@@ -57,6 +57,8 @@ Pour une même paire, le calcul le plus récent l'emporte, quel que soit le fich
 
 Résultats dans `campagnes/trajets/region/cache_DD.csv` (un fichier par département), réutilisés par `ear campagne` et par la page après `python3 outils/web/construire_donnees.py`.
 
+Le précalcul d'Auvergne-Rhône-Alpes est terminé (22 décembre 2026, 1 082 299 trajets). Le workflow « Trajets AURA » (`.github/workflows/trajets.yml`) permet d'en refaire une partie sur GitHub : il se lance à la main, en donnant les départements d'origine.
+
 ## 3. Mettre à jour les données de la page
 
 ```bash

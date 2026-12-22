@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Préparer l'accès au calcul en ligne</title>
+<style>
+  :root { color-scheme: light dark; --accent: #0f417a; --fond: #f5f5f7; --carte: #fff; --texte: #1d1d1f; --doux: #6e6e73; --ko: #b3261e; --ok: #1f7a3a; }
+  @media (prefers-color-scheme: dark) { :root { --accent: #6aa3e8; --fond: #000; --carte: #1c1c1e; --texte: #f5f5f7; --doux: #a1a1a6; --ko: #ff6b61; --ok: #5ccf7d; } }
+  body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.5 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+  section { background: var(--carte); border-radius: 16px; padding: 22px; margin: 18px 0; }
+  label { display: block; font-weight: 500; margin: 0 0 12px; }
+  input, textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 6px; font: inherit; padding: 8px 10px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--texte) 22%, transparent); background: transparent; color: inherit; }
+  textarea { min-height: 110px; font-family: ui-monospace, Consolas, monospace; font-size: .8rem; }
+  button { font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 10px 20px; min-height: 44px; background: var(--accent); color: #fff; cursor: pointer; margin: 4px 8px 4px 0; }
+  .aide { color: var(--doux); font-size: .93rem; }
+  .erreur { color: var(--ko); } .ok { color: var(--ok); }
+  .mdp { font: 600 1.4rem ui-monospace, Consolas, monospace; letter-spacing: .05em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Préparer l'accès au calcul en ligne</h1>
+  <p class="aide">Page réservée à la personne qui gère l'outil. Tout se passe dans ce navigateur : le jeton n'est envoyé qu'à GitHub, pour vérifier qu'il ouvre bien le dépôt des calculs.</p>
+  <section>
+    <label>Jeton GitHub à grain fin (commence par <code>github_pat_</code>)
+      <input type="password" id="jeton" autocomplete="off" spellcheck="false"></label>
+    <label>Dépôt des calculs <input type="text" id="depot" value="parzival-data/ear-calculs" spellcheck="false"></label>
+    <button id="preparer">Vérifier et chiffrer</button>
+    <p id="retour" role="status"></p>
+  </section>
+  <section id="sortie" hidden>
+    <h2>1. Mot de passe à envoyer par e-mail</h2>
+    <p class="mdp" id="mot-de-passe"></p>
+    <p class="aide">Il n'est affiché qu'une fois et n'est gardé nulle part : notez-le ou envoyez-le tout de suite aux personnes autorisées.</p>
+    <h2>2. Accès chiffré (sans le mot de passe, il ne donne rien)</h2>
+    <textarea id="acces" readonly></textarea>
+    <button id="telecharger">Télécharger acces.json</button>
+    <p class="aide">À placer dans <code>web/donnees/acces.json</code> du dépôt du stage (ou à envoyer à Claude). Pour retirer l'accès à tout le monde : supprimer le jeton dans les réglages GitHub.</p>
+  </section>
+</main>
+<script src="calcul-en-ligne.js?v=20261222"></script>
+<script src="acces.js?v=20261222"></script>
+</body>
+</html>

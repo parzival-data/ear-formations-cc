@@ -1,25 +1,26 @@
 # Précalcul des temps de trajet IGN d'Auvergne-Rhône-Alpes (ear trajets-region),
 # par tranches de moins de 3 h qui reprennent là où la précédente s'est arrêtée.
 #
+# Le précalcul régional est terminé depuis le 22/12/2026 : ce workflow ne se lance
+# plus qu'à la main (onglet Actions, « Run workflow »), pour refaire les trajets au
+# départ des départements indiqués. Ce dépôt ne connaît pas les trajets déjà calculés
+# ailleurs : donner seulement les départements à refaire.
+#
 # Les trajets calculés ne sont jamais commités ici : ils passent d'une tranche à
-# l'autre par un artefact « trajets-aura » (gardé 30 jours), que le dépôt privé
-# récupère ensuite. Origines traitées ici : les départements que le calcul
-# local ne fait pas (01, 03, 07, 15, 26, 38, 42 et 74 sont faits ailleurs).
-# Chaque tranche relance la suivante (workflow_dispatch, seul événement que le jeton
-# du workflow peut déclencher), sans attendre le cron, qui reste en secours.
+# l'autre par un artefact « trajets-aura » (gardé 30 jours), que le dépôt de travail
+# récupère ensuite. Chaque tranche relance la suivante (workflow_dispatch, seul
+# événement que le jeton du workflow peut déclencher).
 name: Trajets AURA
 
 on:
-  schedule:
-    - cron: "7 */3 * * *"
   workflow_dispatch:
     inputs:
+      origines:
+        description: Départements d'origine à calculer, dans l'ordre (ex. 73,69)
+        required: true
       essais:
         description: Échecs de démarrage consécutifs (la chaîne s'arrête à 3)
         default: "0"
-  push:
-    branches: [main]
-    paths: [".github/workflows/trajets.yml"]
 
 permissions:
   contents: read
@@ -30,7 +31,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  ORIGINES: "73,69,63,43"
+  ORIGINES: ${{ inputs.origines }}
 
 jobs:
   tranche:
@@ -82,14 +83,14 @@ jobs:
           if grep -qE "Terminé|: 0 trajet\(s\) à calculer" calcul.log 2>/dev/null; then
             echo "Plus rien à calculer pour $ORIGINES"
           elif grep -q "Département" calcul.log 2>/dev/null; then
-            gh workflow run trajets.yml --repo "${{ github.repository }}" --ref main -f essais=0
+            gh workflow run trajets.yml --repo "${{ github.repository }}" --ref main -f origines="$ORIGINES" -f essais=0
           else
             essais=$(( ${{ inputs.essais || 0 }} + 1 ))
             if [ "$essais" -le 3 ]; then
               echo "::warning::Le calcul n'a pas démarré (essai $essais/3) : nouvel essai dans 10 min"
               sleep 600
-              gh workflow run trajets.yml --repo "${{ github.repository }}" --ref main -f essais=$essais
+              gh workflow run trajets.yml --repo "${{ github.repository }}" --ref main -f origines="$ORIGINES" -f essais=$essais
             else
-              echo "::error::Le calcul n'a pas démarré 3 fois de suite : chaîne arrêtée (le cron reste en secours)"
+              echo "::error::Le calcul n'a pas démarré 3 fois de suite : chaîne arrêtée (relancer à la main)"
             fi
           fi
