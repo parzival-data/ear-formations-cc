@@ -1,12 +1,9 @@
-/* Interface de la page : lecture du fichier, proposition des sessions, carte, envoi. Règles dans moteur.js. */
+/* Interface de la page : lecture du fichier, proposition des sessions, carte, calcul définitif. Règles dans moteur.js. */
 (function () {
   "use strict";
   const M = window.Moteur;
   const $ = (id) => document.getElementById(id);
 
-  // Aucune adresse dans le code : la personne écrit celle du destinataire
-  // (retenue dans ce navigateur pour la fois suivante).
-  const CLE_DESTINATAIRE = "ear-destinataire";
   const COULEURS = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22"];
 
   const etat = {
@@ -17,9 +14,9 @@
   let carte = null;
   let calque = null;
   let recadrer = true; // recadrer la carte au prochain affichage (nouveau fichier seulement)
-  const BOUTONS_RESULTAT = ["telecharger-repartition", "telecharger-carte", "telecharger-envoi", "ecrire-mail"];
+  const BOUTONS_RESULTAT = ["telecharger-repartition", "telecharger-carte", "lancer-en-ligne"];
 
-  /** Téléchargements et envoi possibles seulement quand une répartition à jour est affichée. */
+  /** Téléchargements et calcul définitif possibles seulement quand une répartition à jour est affichée. */
   function boutonsResultat(actifs) {
     for (const id of BOUTONS_RESULTAT) $(id).disabled = !actifs;
   }
@@ -166,7 +163,7 @@
   async function traiterFichier(fichier) {
     const zone = $("resultat-controle");
     zone.innerHTML = messages([["ok", `Lecture de ${fichier.name}…`]]);
-    ["etape-sessions", "etape-envoi"].forEach((id) => ($(id).hidden = true));
+    ["etape-sessions", "etape-calcul"].forEach((id) => ($(id).hidden = true));
     etape(1);
     const annee = $("annee").value === M.ESSAI ? M.ESSAI : Number($("annee").value);
     let anomalies = [];
@@ -205,8 +202,7 @@
     etat.imposes = etat.imposes.filter((l) => communes.some((c) => c.code === l.code));
     afficherImposes();
     remplirListeCommunes();
-    $("noms-fichiers").textContent = `(${nomCommunesCsv()} et ${nomRepartition()})`;
-    ["etape-sessions", "etape-envoi"].forEach((id) => ($(id).hidden = false));
+    ["etape-sessions", "etape-calcul"].forEach((id) => ($(id).hidden = false));
     etape(2);
     $("etape-sessions").scrollIntoView({ behavior: "smooth", block: "start" });
     proposer();
@@ -721,54 +717,6 @@
     try { localStorage.setItem(cle, valeur); } catch (e) { /* navigateur sans stockage : sans effet */ }
   }
 
-  function telechargerEnvoi() {
-    telecharger(nomCommunesCsv(), communesCsv(), "text/csv;charset=utf-8");
-    // Deux téléchargements d'un coup : le second un peu après, sinon certains navigateurs l'ignorent.
-    setTimeout(telechargerRepartition, 600);
-  }
-
-  function ecrireMail() {
-    const champ = $("destinataire");
-    const adresse = champ.value.trim();
-    if (!adresse || !champ.checkValidity()) {
-      champ.setCustomValidity(adresse ? "" : "Écrivez l'adresse e-mail du destinataire.");
-      champ.reportValidity();
-      champ.setCustomValidity("");
-      return;
-    }
-    ecrireMemoire(CLE_DESTINATAIRE, adresse);
-    const s = statistiques();
-    const p = etat.params;
-    const essai = etat.annee === M.ESSAI;
-    const objet = essai ? "Formations EAR : essai (ne pas conserver)" : `Formations EAR ${etat.annee} : fichier des communes`;
-    const corps = [
-      "Bonjour,",
-      "",
-      `Voici le fichier des communes pour ${essai ? "un essai (sans historique)" : `l'EAR ${etat.annee}`}, à passer au calcul définitif.`,
-      "Pièces jointes :",
-      `- ${nomCommunesCsv()} (${etat.communes.length} communes)`,
-      `- ${nomRepartition()} (répartition provisoire)`,
-      "",
-      `Règles : trajet max ${p.T} min, ${p.L} à ${p.Q} coordonnateurs par session, ${p.f} sessions PC et ${p.k} sessions TPC au plus.`,
-      ...(etat.imposes.length ? [`Lieux imposés : ${etat.imposes.map((l) => `${nomCommune(l.code)}${l.type ? ` en ${l.type}` : ""}`).join(", ")}`
-        + ` [${etat.imposes.map((l) => `--lieu ${l.code}${l.type ? `:${l.type}` : ""}`).join(" ")}]`] : []),
-      `Répartition provisoire : ${etat.resultat.sessions.length} sessions, trajet moyen ${virgule(s.moyen)} min, max ${s.max} min, ${s.nonAffectees.length} commune(s) sans session.`,
-      `Qualité : ${NIVEAUX[M.controlerSolution(etat.modele, etat.resultat).niveau][1]} (score ${Math.round(etat.resultat.objectif.total)}).`,
-      `Trajets IGN calculés jusqu'au ${dateFr(etat.infoTrajets.date_max)}.`,
-      `Sessions : ${etat.resultat.sessions.map((x) => `${x.pivot}:${x.type}`).join(" ")}`,
-    ];
-    const remarque = $("remarque").value.trim();
-    if (remarque) corps.push("", "Remarque :", remarque);
-    corps.push("", "Merci !");
-    const lien = (lignes) => `mailto:${adresse}?subject=${encodeURIComponent(objet)}&body=${encodeURIComponent(lignes.join("\n"))}`;
-    let url = lien(corps);
-    // Certaines messageries (Outlook sous Windows) refusent un lien de plus de 2 000 caractères environ :
-    // la liste des sessions, déjà dans le tableau Excel joint, est alors retirée du texte.
-    if (url.length > 1900) url = lien(corps.filter((l) => !l.startsWith("Sessions : ")));
-    location.href = url;
-    $("adresse-secours").innerHTML = `<span class="aide">Votre messagerie devrait s'ouvrir. Sinon, écrivez vous-même l'e-mail en joignant les deux fichiers.</span>`;
-  }
-
   // ------------------------------------------------------------ calcul en ligne (D-043)
 
   const CEL = window.CalculEnLigne;
@@ -794,12 +742,13 @@
       if (!acces || acces.version !== 1) return;
       enLigne.acces = acces;
       $("calcul-en-ligne").hidden = false;
+      $("calcul-indisponible").hidden = true;
       if (demandesMemorisees().length) {
         $("etape-resultats").hidden = false;
         $("deverrouiller").hidden = false;
         afficherDemandes({});
       }
-    } catch (e) { /* pas d'accès : seul l'envoi par e-mail est proposé */ }
+    } catch (e) { /* pas d'accès : le message « indisponible » reste affiché */ }
   }
 
   async function ouvrir(motDePasse) {
@@ -928,12 +877,9 @@
     $("reproposer").addEventListener("click", proposer);
     $("telecharger-repartition").addEventListener("click", telechargerRepartition);
     $("telecharger-carte").addEventListener("click", telechargerCarte);
-    $("telecharger-envoi").addEventListener("click", telechargerEnvoi);
-    $("etape-envoi").addEventListener("focusin", () => etape(3));
-    $("ecrire-mail").addEventListener("click", ecrireMail);
+    $("etape-calcul").addEventListener("focusin", () => etape(3));
     $("lancer-en-ligne").addEventListener("click", lancerEnLigne);
     $("afficher-en-ligne").addEventListener("click", afficherEnLigne);
-    $("destinataire").value = lireMemoire(CLE_DESTINATAIRE);
   }
 
   initialiserAnnee();

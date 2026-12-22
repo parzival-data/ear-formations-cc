@@ -63,10 +63,9 @@
   .ligne { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
   label { display: flex; flex-direction: column; gap: 6px; font-size: .88rem; font-weight: 500; color: var(--doux); }
   input, select, textarea, button { font: inherit; letter-spacing: inherit; }
-  input[type=number], select, input[type=text], input[type=email], textarea { min-height: 44px; padding: 10px 14px; border: 1px solid var(--bord); border-radius: var(--rayon-petit); background: var(--champ); color: var(--texte); font-size: 1rem; transition: border-color .15s, box-shadow .15s; }
+  input[type=number], select, input[type=text], textarea { min-height: 44px; padding: 10px 14px; border: 1px solid var(--bord); border-radius: var(--rayon-petit); background: var(--champ); color: var(--texte); font-size: 1rem; transition: border-color .15s, box-shadow .15s; }
   input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
   input[type=number] { width: 7em; }
-  input[type=email] { width: min(100%, 26em); }
   textarea { width: 100%; min-height: 5em; }
 
   /* Boutons en pilule, cible tactile de 44 px au moins. */
@@ -174,7 +173,7 @@
       <ol>
         <li id="nav-1" class="active" aria-current="step">1 · Déposer</li>
         <li id="nav-2">2 · Vérifier</li>
-        <li id="nav-3">3 · Envoyer</li>
+        <li id="nav-3">3 · Calculer</li>
       </ol>
     </nav>
   </div>
@@ -183,7 +182,7 @@
 <main>
 <div class="heros">
   <h1>Formations des coordonnateurs communaux</h1>
-  <p>Déposez la liste des communes. La page propose aussitôt les lieux de formation, puis vous envoyez le fichier pour le calcul définitif.</p>
+  <p>Déposez la liste des communes. La page propose aussitôt les lieux de formation, puis vous lancez le calcul définitif.</p>
 </div>
   <section id="etape-fichier">
     <h2><span class="num">1</span>Déposer la liste des communes</h2>
@@ -195,7 +194,7 @@
     <div class="depot" id="depot" tabindex="0" role="button" aria-label="Choisir le fichier des communes">
       <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
       <strong>Choisir un fichier</strong> ou le glisser ici
-      <span class="formats">.ods, .xlsx ou .csv ; le fichier reste sur votre ordinateur</span>
+      <span class="formats">.ods, .xlsx ou .csv ; lu sur votre ordinateur, envoyé seulement si vous lancez le calcul définitif</span>
       <input type="file" id="fichier" accept=".ods,.xlsx,.csv" hidden>
     </div>
     <div id="resultat-controle" aria-live="polite"></div>
@@ -242,37 +241,21 @@
     </details>
   </section>
 
-  <section id="etape-envoi" hidden>
-    <h2><span class="num">3</span>Envoyer le fichier pour le calcul définitif</h2>
+  <section id="etape-calcul" hidden>
+    <h2><span class="num">3</span>Lancer le calcul définitif</h2>
+    <p class="aide">Le fichier des communes, les règles et les lieux imposés partent au calcul. Le résultat arrive plus bas sur cette page, en 20 minutes environ si les trajets sont déjà connus, jusqu'à 2 heures pour une liste nouvelle.</p>
+    <ul class="messages" id="lieux-modifies" hidden><li class="alerte">Vous avez modifié les lieux de formation : le calcul définitif choisit lui-même les lieux et ne reprend pas ces changements. Pour qu'il garde un lieu, imposez-le à l'étape 2.</li></ul>
     <div class="en-ligne" id="calcul-en-ligne" hidden>
-      <h3>Vous avez reçu un mot de passe ?</h3>
-      <p class="aide">Lancez vous-même le calcul définitif : le résultat arrive plus bas sur cette page, en 20 minutes environ si les trajets sont déjà connus, jusqu'à 2 heures pour une liste nouvelle. Sinon, envoyez le fichier par e-mail comme ci-dessous.</p>
+      <label for="remarque">Remarque (facultatif)</label>
+      <textarea id="remarque"></textarea>
       <div class="ligne">
         <label>Mot de passe <input type="password" id="mot-de-passe" autocomplete="current-password" spellcheck="false" size="26"></label>
         <button id="lancer-en-ligne">Lancer le calcul</button>
       </div>
+      <p class="aide">Le mot de passe vous a été donné avec l'adresse de cette page.</p>
       <p id="retour-en-ligne" role="status"></p>
     </div>
-    <ul class="messages" id="lieux-modifies" hidden><li class="alerte">Vous avez modifié les lieux de formation : le calcul définitif choisit lui-même les lieux et ne reprend pas ces changements. Pour qu'il garde un lieu, imposez-le à l'étape 2.</li></ul>
-    <p class="aide">Tout se fait par e-mail, sans compte ni site à découvrir.</p>
-    <ol class="etapes">
-      <li><b>Téléchargez les deux fichiers à joindre.</b>
-        <p>Ils arrivent dans votre dossier « Téléchargements ».</p>
-        <button id="telecharger-envoi">Télécharger les fichiers à joindre</button>
-        <span id="noms-fichiers" class="aide"></span></li>
-      <li><b>Ajoutez une remarque si besoin</b> (facultatif).
-        <textarea id="remarque" aria-label="Remarque"></textarea></li>
-      <li><b>Préparez l'e-mail.</b>
-        <p>Écrivez l'adresse du destinataire, puis cliquez sur le bouton : votre messagerie s'ouvre avec l'adresse, l'objet et le texte déjà remplis.</p>
-        <div class="ligne">
-          <label>Adresse e-mail du destinataire <input type="email" id="destinataire" autocomplete="email" placeholder="prenom.nom@exemple.fr"></label>
-          <button id="ecrire-mail">Préparer l'e-mail</button>
-        </div>
-        <p id="adresse-secours"></p></li>
-      <li><b>Joignez les deux fichiers et envoyez.</b>
-        <p>Dans l'e-mail, cliquez sur le trombone (« Joindre »), ouvrez le dossier « Téléchargements », choisissez les deux fichiers, puis cliquez sur « Envoyer ».</p>
-        <p>Si le bouton « Préparer l'e-mail » ne fait rien : écrivez vous-même un e-mail à cette adresse et joignez-y les deux fichiers. Aucun texte particulier n'est nécessaire.</p></li>
-    </ol>
+    <ul class="messages" id="calcul-indisponible"><li class="alerte">Le calcul en ligne est indisponible pour le moment : rechargez la page ou réessayez plus tard.</li></ul>
   </section>
   <section id="etape-resultats" hidden>
     <h2>Calculs en ligne</h2>
@@ -292,8 +275,8 @@
 </footer>
 <script src="vendor/xlsx.full.min.js?v=0.20.3"></script>
 <script src="vendor/leaflet/leaflet.js"></script>
-<script src="moteur.js?v=20261222c"></script>
+<script src="moteur.js?v=20261222d"></script>
 <script src="calcul-en-ligne.js?v=20261222b"></script>
-<script src="app.js?v=20261222c"></script>
+<script src="app.js?v=20261222d"></script>
 </body>
 </html>

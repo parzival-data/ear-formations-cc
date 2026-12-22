@@ -22,15 +22,15 @@ Le cœur de `ear_campagne` (`communes.py`, `referentiel.py`) n'utilise que la bi
 Statique, sans serveur : GitHub Pages la publie depuis `web/` (`.github/workflows/pages.yml`).
 
 - `moteur.js` : contrôle du fichier (mêmes règles et messages que `ear_campagne`), modèle (CC par commune, coûts d'éligibilité, temps admissibles), **flot de coût minimal** (plus courts chemins successifs) et réaffectation à sessions fixées, réparation des communes à 2 CC comprise ; `proposerSessions` choisit les lieux de formation pour une liste nouvelle (couverture gloutonne, recentrage sur le meilleur lieu, fermeture des sessions de trop, puis recherche locale : ouvrir, fermer, déplacer, échanger une session ou changer son type, chaque mouvement noté par un gain estimé puis vérifié par le flot ; une dizaine de secondes au plus) ; `controlerSolution` revérifie chaque règle sur la répartition affichée et donne l'indicateur de qualité. La réaffectation reproduit la commande `reassign` de l'optimiseur : même objectif au point près sur la campagne 2027 (2 368 540).
-- `app.js` : interface (dépôt du fichier, répartition proposée, carte Leaflet, export Excel avec SheetJS, carte en image PNG dessinée dans la page, envoi par e-mail).
+- `app.js` : interface (dépôt du fichier, répartition proposée, carte Leaflet, export Excel avec SheetJS, carte en image PNG dessinée dans la page, lancement et suivi du calcul définitif).
 - `calcul.js` : fil de calcul (Web Worker) qui lance `proposerSessions` sans figer la page ; repli sur le calcul dans la page si le navigateur refuse.
 - `vendor/inter/` : police Inter (licence OFL), embarquée pour ne charger aucune police depuis un service tiers.
 - `donnees/` : référentiel des communes, temps de trajet IGN par département d'origine (`trajets/DD.json`, chargés selon le fichier déposé ; `trajets/index.json` donne les dates de calcul affichées par la page ; une paire au-delà de 120 min est gardée à 121), règles du modèle et estimation des trajets inconnus (droite minutes = a + b × km calée sur le cache) ; produit par `outils/web/construire_donnees.py`.
 - `vendor/` : SheetJS et Leaflet copiés localement (aucun CDN).
 
-## Transmission
+## Calcul définitif
 
-Par e-mail, sans compte : la page télécharge les deux fichiers à joindre et ouvre la messagerie (lien `mailto:`) avec l'adresse saisie par l'utilisateur (aucune adresse dans le code ; elle est retenue par le navigateur), l'objet et le texte. Le référent lance `ear campagne` sur son ordinateur (CP-SAT : environ 20 minutes, 8 cœurs).
+La page dépose le fichier contrôlé et la demande (année, règles, lieux imposés, remarque) dans un dépôt privé, par l'API GitHub, avec un accès chiffré que le mot de passe ouvre ; une action GitHub lance `ear campagne` (CP-SAT, environ 20 minutes) et la page affiche le résultat. Détails : `code/calcul-en-ligne/README.md`.
 
 ## Modèle
 
