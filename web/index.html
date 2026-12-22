@@ -111,7 +111,7 @@
   .leaflet-control-layers label { display: block; color: #1d1d1f; font-size: .82rem; font-weight: 500; }
   .legende { display: inline-block; width: 18px; margin: 0 6px 0 2px; vertical-align: middle; }
   .legende.lien { border-top: 2px solid #1f77b4; }
-  .legende.crete { border-top: 6px solid #6b3410; }
+  .legende.massif { border-top: 6px solid #6b3410; }
   .invisible { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .pastille { display: inline-block; width: .7em; height: .7em; border-radius: 50%; margin-right: 8px; vertical-align: middle; }
 
@@ -215,7 +215,7 @@
       <button id="telecharger-repartition">Télécharger le tableau Excel</button>
       <button class="second" id="telecharger-carte">Télécharger la carte (image)</button>
     </div>
-    <p class="aide">Chaque trait fin relie une commune à son lieu de formation, à vol d'oiseau. Les traits marron épais sont les massifs qui coupent le passage ; ils s'interrompent là où une route principale passe. Si un lien franchit un trait marron, zoomez pour chercher la route. Le temps de trajet, au survol, suit la route.</p>
+    <p class="aide">Chaque trait fin relie une commune à son lieu de formation, à vol d'oiseau. Les traits marron épais situent les grands massifs, de façon schématique. Si un lien en franchit un, zoomez pour voir si une route y passe. Le temps de trajet, au survol, suit la route.</p>
     <div id="carte" role="region" aria-label="Carte des communes et de leur lieu de formation (le tableau ci-dessous donne les mêmes informations)"></div>
     <h3>Lieux de formation</h3>
     <div class="tableau" id="sessions"></div>
@@ -276,7 +276,7 @@
 <footer>
   <div>
     <p>Outil indépendant réalisé dans le cadre d'un stage : ce n'est pas un site officiel d'une administration.</p>
-    <p>Temps de trajet : IGN Géoplateforme ; trajets manquants estimés à partir de la distance en attendant le calcul définitif. Population et coordonnées : geo.api.gouv.fr. Massifs : IGN, Licence Ouverte 2.0. Fond de carte : © <a href="https://www.openstreetmap.org/copyright">les contributeurs d'OpenStreetMap</a>.</p>
+    <p>Temps de trajet : IGN Géoplateforme ; trajets manquants estimés à partir de la distance en attendant le calcul définitif. Population et coordonnées : geo.api.gouv.fr. Fond de carte : © <a href="https://www.openstreetmap.org/copyright">les contributeurs d'OpenStreetMap</a>.</p>
   </div>
 </footer>
 <script src="vendor/xlsx.full.min.js?v=0.20.3"></script>

@@ -6,7 +6,7 @@ Adresse : la page GitHub Pages de ce dépôt (onglet **About** du dépôt, lien 
 
 1. Choisir l'**année de l'EAR** (ou **Essai** pour tester : la demande est marquée comme essai, rien n'entre dans l'historique), puis déposer le **fichier des communes** (.ods, .xlsx ou .csv). Colonnes obligatoires : `Code commune`, `Catégorie` (PC ou TPC), `Territoire EAR`. Colonne facultative : `Population` (sinon prise sur geo.api.gouv.fr). Le fichier est lu dans le navigateur ; rien n'est envoyé avant l'étape 6.
 2. En cas d'erreur, la page liste les lignes à corriger (code inconnu, catégorie non reconnue, doublon…). Corriger dans le tableur, puis redéposer.
-3. La page **propose aussitôt une répartition** (quelques secondes) : elle choisit les lieux de formation et y rattache chaque commune au plus court trajet. Bilan, carte et tableau des lieux s'affichent. Les communes nouvelles, absentes du cache, ont un temps de trajet **estimé à vol d'oiseau** (signalé). Sur la carte, un trait relie chaque commune à son lieu de formation ; les traits marron épais sont les massifs qui coupent le passage, interrompus là où une route principale passe ; si un lien en franchit un, zoomer pour chercher la route.
+3. La page **propose aussitôt une répartition** (quelques secondes) : elle choisit les lieux de formation et y rattache chaque commune au plus court trajet. Bilan, carte et tableau des lieux s'affichent. Les communes nouvelles, absentes du cache, ont un temps de trajet **estimé à vol d'oiseau** (signalé). Sur la carte, un trait relie chaque commune à son lieu de formation ; les traits marron épais situent les grands massifs ; si un lien en franchit un, zoomer pour voir si une route y passe.
 4. **Télécharger** le **tableau Excel** (feuilles « Lieux de formation » et « Communes ») et la **carte** (image PNG).
 5. Facultatif, dans les volets repliés : **imposer un lieu de formation** (une commune du fichier ; une session y aura lieu dans la proposition et dans le calcul définitif ; en dessous de 500 habitants, session TPC seulement), retirer ou ajouter un lieu de formation (les communes sont réparties à nouveau aussitôt), ou changer les **règles** (trajet maximal, taille des sessions, nombre de sessions PC et TPC), ce qui relance la proposition.
 6. **Lancer le calcul définitif** : écrire une remarque si besoin, saisir le mot de passe reçu, cliquer sur « Lancer le calcul ». Le résultat (Excel, carte, rapport) arrive plus bas sur la page, en 20 minutes environ si les trajets sont connus, jusqu'à 2 heures pour une liste nouvelle. On peut fermer la page et revenir avec le même navigateur.
@@ -65,6 +65,5 @@ Le précalcul d'Auvergne-Rhône-Alpes est terminé (22 décembre 2026, 1 082 299
 
 ```bash
 python3 outils/web/construire_donnees.py   # web/donnees/ (communes, règles, trajets/DD.json) depuis le cache et le référentiel
-python3 outils/web/construire_massifs.py   # massifs de la carte : seulement pour une nouvelle région (réseau ; numpy scipy scikit-image shapely)
 node --test web/tests/moteur.test.js        # tests du moteur de la page
 ```
