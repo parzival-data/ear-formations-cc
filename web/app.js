@@ -6,13 +6,18 @@
 
   const COULEURS = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22"];
 
+  const MASSIF = "#7a3e12", ROUTE = "#1d1d1f";
+
   const etat = {
     referentiel: new Map(), trajets: null, regles: null, codesTrajets: [], infoTrajets: null, departementsCharges: new Set(),
     objectifAuto: null, recherche: null,
     nomFichier: "", annee: null, communes: [], params: {}, imposes: [], sessions: [], modele: null, resultat: null, compteur: 0,
   };
   let carte = null;
-  let calque = null;
+  let calqueLiens = null;
+  let calqueCommunes = null;
+  let massifs = null; // relief et routes de l'IGN (donnees/massifs.json) ; null si le fichier n'a pas pu être lu
+  let selecteur = null; // cases à cocher de la carte (liens, massifs, routes)
   let recadrer = true; // recadrer la carte au prochain affichage (nouveau fichier seulement)
   const BOUTONS_RESULTAT = ["telecharger-repartition", "telecharger-carte", "lancer-en-ligne"];
 
@@ -44,6 +49,11 @@
     etat.regles = regles;
     etat.params = { ...regles.defauts };
     afficherInfoTrajets();
+    // Repère visuel seulement : sans ce fichier, la page marche et la carte s'affiche sans les massifs.
+    lire("massifs.json").then((donnees) => {
+      massifs = donnees;
+      if (carte) ajouterMassifs();
+    }).catch((erreur) => console.warn(erreur));
   }
 
   function dateFr(iso) {
@@ -287,7 +297,7 @@
     $("annonce").textContent = "";
     boutonsResultat(false);
     $("sessions").innerHTML = "";
-    if (calque) calque.remove();
+    viderCarte();
     $("reproposer").disabled = true;
     calculerProposition(numero)
       .then((proposition) => {
@@ -395,7 +405,7 @@
     if (!etat.sessions.length) {
       $("bilan").innerHTML = messages([["erreur", "Aucune session : ajoutez au moins une session."]]);
       $("sessions").innerHTML = "";
-      if (calque) calque.remove();
+      viderCarte();
       etat.resultat = null;
       boutonsResultat(false);
       return;
@@ -551,6 +561,40 @@
     $("sessions").querySelectorAll("[data-retirer]").forEach((b) => b.addEventListener("click", () => retirerSession(b.dataset.retirer)));
   }
 
+  /** [lat, lon, lat, lon…] → [[lat, lon]…] (format compact de massifs.json). */
+  function enPoints(plat) {
+    const points = [];
+    for (let i = 0; i < plat.length; i += 2) points.push([plat[i], plat[i + 1]]);
+    return points;
+  }
+
+  /** Massifs et routes qui les traversent, entre le fond de carte et les liens ; ils ne captent pas la souris. */
+  function ajouterMassifs() {
+    carte.createPane("massifs").style.zIndex = 350;
+    carte.getPane("massifs").style.pointerEvents = "none";
+    const options = { pane: "massifs", renderer: L.canvas({ pane: "massifs" }), interactive: false };
+    const contours = L.layerGroup(massifs.massifs.map((anneaux) => L.polygon(anneaux.map(enPoints),
+      { ...options, color: MASSIF, weight: 2, fillColor: MASSIF, fillOpacity: 0.14 })));
+    for (const [nom, lat, lon] of massifs.noms) {
+      L.marker([lat, lon], { pane: "massifs", interactive: false, keyboard: false,
+        icon: L.divIcon({ className: "nom-massif", html: `<span>${echapper(nom)}</span>`, iconSize: [0, 0] }) }).addTo(contours);
+    }
+    const routes = L.layerGroup(massifs.routes.map((r) => L.polyline(enPoints(r), { ...options, color: ROUTE, weight: 1.5 })));
+    selecteur.addOverlay(contours.addTo(carte), legende("zone", "Massifs montagneux"));
+    selecteur.addOverlay(routes.addTo(carte), legende("route", "Routes principales des massifs"));
+  }
+
+  function legende(classe, texte) {
+    return `<span class="legende ${classe}" aria-hidden="true"></span>${texte}`;
+  }
+
+  /** Efface la répartition de la carte ; le fond, les massifs et le zoom restent. */
+  function viderCarte() {
+    if (!carte) return;
+    calqueLiens.clearLayers();
+    calqueCommunes.clearLayers();
+  }
+
   function afficherCarte() {
     if (typeof L === "undefined") return;
     if (!carte) {
@@ -559,9 +603,16 @@
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
         maxZoom: 13, attribution: '© <a href="https://www.openstreetmap.org/copyright">les contributeurs d\'OpenStreetMap</a>',
       }).addTo(carte);
+      carte.createPane("liens").style.zIndex = 390; // sous les points des communes
+      calqueLiens = L.layerGroup().addTo(carte);
+      calqueCommunes = L.layerGroup().addTo(carte);
+      selecteur = L.control.layers(null, null, { position: "bottomleft", collapsed: window.innerWidth < 700 }).addTo(carte);
+      selecteur.addOverlay(calqueLiens, legende("lien", "Liens vers le lieu de formation"));
+      // Noms des massifs : illisibles sur une vue d'ensemble trop large.
+      carte.on("zoomend", () => $("carte").classList.toggle("zoom-proche", carte.getZoom() >= 8));
+      if (massifs) ajouterMassifs();
     }
-    if (calque) calque.remove();
-    calque = L.layerGroup().addTo(carte);
+    viderCarte();
     const { resultat, modele } = etat;
     const indice = new Map(resultat.sessions.map((s, i) => [s.id, i]));
     const pivots = new Set(resultat.sessions.map((s) => s.pivot));
@@ -570,9 +621,13 @@
       const session = resultat.sessions[indice.get(sid)];
       const teinte = sid == null ? "#000000" : couleur(indice.get(sid));
       const pivot = session ? modele.parCode.get(session.pivot) : null;
+      const bulle = `${echapper(c.nom)} (${c.categorie})<br>${pivot ? `Formation à ${echapper(pivot.nom)} : ${modele.tau.get(`${c.code}|${session.pivot}`)} min` : "Sans session"}`;
+      if (pivot && pivot.code !== c.code) {
+        L.polyline([[c.lat, c.lon], [pivot.lat, pivot.lon]], { pane: "liens", color: teinte, weight: 2, opacity: 0.8 })
+          .bindTooltip(bulle, { sticky: true }).addTo(calqueLiens);
+      }
       L.circleMarker([c.lat, c.lon], { radius: pivots.has(c.code) ? 8 : 4, color: teinte, fillColor: teinte, fillOpacity: pivots.has(c.code) ? 1 : 0.6, weight: pivots.has(c.code) ? 3 : 1 })
-        .bindTooltip(`${echapper(c.nom)} (${c.categorie})<br>${pivot ? `Formation à ${echapper(pivot.nom)} : ${modele.tau.get(`${c.code}|${session.pivot}`)} min` : "Sans session"}`)
-        .addTo(calque);
+        .bindTooltip(bulle).addTo(calqueCommunes);
     }
     // Recadrage au premier affichage d'un fichier seulement : un ajout ou un retrait de session garde le zoom choisi.
     if (recadrer) carte.fitBounds(L.latLngBounds(etat.communes.map((c) => [c.lat, c.lon])), { padding: [20, 20] });
@@ -637,6 +692,23 @@
     XLSX.writeFile(classeur, nomRepartition());
   }
 
+  /** Massifs et routes de la carte en image, sans déborder sur le titre ni la source. */
+  function dessinerMassifs(g, point, cadre) {
+    const tracer = (plat) => enPoints(plat).forEach(([lat, lon], i) => {
+      const [x, y] = point({ lat, lon });
+      if (i) g.lineTo(x, y); else g.moveTo(x, y);
+    });
+    g.save();
+    g.beginPath(); g.rect(...cadre); g.clip();
+    g.lineWidth = 2; g.strokeStyle = MASSIF; g.fillStyle = MASSIF + "24";
+    for (const anneaux of massifs.massifs) {
+      g.beginPath(); anneaux.forEach(tracer); g.fill("evenodd"); g.stroke();
+    }
+    g.lineWidth = 1.2; g.strokeStyle = ROUTE;
+    for (const route of massifs.routes) { g.beginPath(); tracer(route); g.stroke(); }
+    g.restore();
+  }
+
   /** Carte en image : dessinée ici (les fonds de carte en ligne ne peuvent pas être exportés). */
   function dessinerCarte() {
     const { resultat, modele } = etat;
@@ -655,7 +727,8 @@
     const y0 = legende + (hauteur - legende - (latMax - latMin) * echelle) / 2;
     const point = (c) => [x0 + (c.lon - lonMin) * kx * echelle, y0 + (latMax - c.lat) * echelle];
     const indice = new Map(resultat.sessions.map((s, i) => [s.id, i]));
-    // Traits commune → lieu de formation, puis communes, puis lieux.
+    // Massifs et leurs routes, traits commune → lieu de formation, communes, puis lieux.
+    if (massifs) dessinerMassifs(g, point, [0, legende, largeur, hauteur - legende - 50]);
     g.lineWidth = 1.5;
     for (const c of etat.communes) {
       const sid = resultat.affectation.get(c.code);
@@ -699,7 +772,8 @@
       " Gros points : lieux de formation ; petits points : communes, de la couleur de leur lieu" +
       (st.nonAffectees.length ? " ; noirs : sans session." : "."), marge, 94);
     g.font = "16px system-ui, sans-serif";
-    g.fillText(`Calcul rapide du ${new Date().toLocaleDateString("fr-FR")}, avant le calcul définitif. Coordonnées : geo.api.gouv.fr.`, marge, hauteur - 24);
+    g.fillText(`Calcul rapide du ${new Date().toLocaleDateString("fr-FR")}, avant le calcul définitif. Coordonnées : geo.api.gouv.fr.` +
+      (massifs ? " Massifs (contours bruns) et leurs routes principales (traits noirs) : IGN." : ""), marge, hauteur - 24);
     return toile;
   }
 
