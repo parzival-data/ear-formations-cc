@@ -23,4 +23,6 @@ Le nouveau parcours `compute-shared` utilise `campagnes/trajets/cache_trajets.cs
 
 Le contrat de validité, le journal CSV, les garanties de reprise, la cadence commune aux threads et les limites d'exploitation sont définis dans campagnes-annuelles, section 6 (D-028). Les erreurs restent réessayables, les trajets expirés ne sont pas utilisés comme repli et les estimations hors ligne ne sont pas injectées dans le cache IGN. Le pré-filtre isochrone n'est pas implémenté.
 
+`ear campagne` lit dans l'ordre le cache commun et le précalcul régional (`campagnes/trajets/region/`), puis les trajets publiés avec la page (`web/donnees/trajets/`, minutes entières), qui tiennent lieu de précalcul dans la copie publique. Seules les paires absentes partout vont à l'IGN. Avant le 22/12/2026, le précalcul régional était compté comme connu mais pas lu : ses trajets manquaient au solveur.
+
 Code : `code/temps-trajet/src/travel_times/shared_cache.py`, `code/temps-trajet/src/travel_times/rate_limit.py`, `code/temps-trajet/src/travel_times/pipeline.py`. Utilisation : [commandes-temps-trajet](../../docs/outils/commandes-temps-trajet.md). Le quota officiel de l'itinéraire reste à confirmer (Q15).

@@ -61,3 +61,12 @@ test("état absent, état lu, résultats filtrés, jeton retiré", async () => {
   await assert.rejects(depot.etat(ID), /expiré ou a été retiré/);
   await assert.rejects(depot.telecharger(ID, "../../secret"), /inconnu/);
 });
+
+test("dépôt pendant un autre commit : 409 réessayé, autre erreur signalée", async () => {
+  const { f, appels } = fauxFetch([{ status: 409 }, { status: 201 }, { status: 201 }, { status: 403 }]);
+  const depot = new C.Depot({ jeton: "j", depot: "p/d" }, f);
+  depot.attente = 1;
+  await depot.deposer(ID, "communes_ear2028.csv", new Uint8Array(1), {});
+  assert.equal(appels.length, 3);
+  await assert.rejects(depot.ecrire("/x", new Uint8Array(1), "m"), /403/);
+});

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import time
+from collections.abc import Container
 from pathlib import Path
 
 from tqdm import tqdm
@@ -37,6 +38,7 @@ def compute_shared_routes(
     client: RouteClient | None = None,
     dry_run: bool = False,
     now=None,
+    known: Container[tuple[str, str]] = (),
 ) -> dict[str, int]:
     """Calcule seulement les candidats absents ou périmés du cache interannuel.
 
@@ -45,6 +47,7 @@ def compute_shared_routes(
     requêtes de trajet sont engagées. L'entrée est déjà géocodée : aucun appel
     à geo.api.gouv.fr, aucune orchestration annuelle dans cette étape. Les
     trajets du précalcul régional (``shared_cache.region_dir``) sont réutilisés.
+    ``known`` : paires dont l'appelant a déjà le temps, comptées comme en cache.
     """
     from datetime import UTC, datetime
 
@@ -61,7 +64,8 @@ def compute_shared_routes(
     with SharedRouteCache(cache_settings.path, cache_settings.seed_sqlite_path,
                           max_age_years=cache_settings.max_age_years,
                           extra_paths=cache_settings.region_paths()) as cache:
-        missing = [pair for pair in pairs if cache.get(pair.origin_insee, pair.destination_insee,
+        missing = [pair for pair in pairs if (pair.origin_insee, pair.destination_insee) not in known
+                   and cache.get(pair.origin_insee, pair.destination_insee,
                                                       now=now) is None]
         report = {"candidates": len(pairs), "cached": len(pairs) - len(missing),
                   "missing_or_expired": len(missing), "computed": 0, "failed": 0}

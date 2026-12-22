@@ -106,3 +106,32 @@ def test_limite_par_24_heures(tmp_path):
         debut = (datetime.now(UTC) - timedelta(hours=30 if i == 0 else 2)).isoformat()
         executer.ecrire_etat(d, "termine", [], debut=debut)
     assert executer.deja_lances(tmp_path / "demandes", datetime.now(UTC) - timedelta(days=1)) == 2
+
+
+def test_messages_sans_chemin_de_la_machine():
+    assert executer.nettoyer("Essai → /tmp/ear-x/campagnes/essais/1") == "Essai"
+    assert executer.nettoyer("Terminé en 20.1 min. Résultats : /tmp/ear-x/campagnes/essais/1/resultats") == "Terminé en 20.1 min"
+    assert executer.nettoyer("3/3 Optimisation en cours (journal : calcul/optimiseur.log)…") == "3/3 Optimisation en cours…"
+
+
+def test_trajets_calcules_gardes_pour_la_demande_suivante(tmp_path):
+    trajets = tmp_path / "campagnes" / "trajets"
+    trajets.mkdir(parents=True)
+    cache = trajets / "cache_trajets.csv"
+    cache.write_text("entete\nancien\n")
+    executer.garder_trajets(tmp_path, executer.compter_lignes(cache))
+    assert not (trajets / "region").exists()
+    cache.write_text("entete\nancien\nneuf\n")
+    executer.garder_trajets(tmp_path, 2)
+    cache.write_text("entete\nancien\nneuf\nencore\n")
+    executer.garder_trajets(tmp_path, 3)
+    assert (trajets / "region" / "cache_en_ligne.csv").read_text() == "entete\nneuf\nencore\n"
+
+
+def test_calcul_interrompu_passe_en_echec(tmp_path):
+    dossier = demande(tmp_path)
+    assert executer.interrompre(tmp_path / "demandes") == []  # pas encore commencée : reste à traiter
+    executer.ecrire_etat(dossier, "en_cours", ["Calcul en cours…"], debut="2026-12-22T10:00:00+00:00")
+    assert executer.interrompre(tmp_path / "demandes") == [dossier]
+    etat = json.loads((dossier / "etat.json").read_text())
+    assert etat["etat"] == "echec" and "interrompu" in etat["messages"][0] and etat["debut"]
