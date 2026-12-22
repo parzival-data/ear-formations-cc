@@ -1,9 +1,12 @@
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import yaml
 
 from ear_campagne import campagne as module
 from ear_campagne.campagne import Parametres, dossier_campagne, lancer_campagne
+from ear_campagne.referentiel import CommuneEnrichie
 
 RACINE = Path(__file__).resolve().parents[3]
 
@@ -121,3 +124,49 @@ def test_cli_annee_ou_essai():
     assert annee_ou_essai("Test") == "essai"
     with pytest.raises(argparse.ArgumentTypeError):
         annee_ou_essai("demain")
+
+
+def _depot_trajets(racine: Path) -> None:
+    (racine / "code" / "temps-trajet" / "config").mkdir(parents=True)
+    (racine / "code" / "temps-trajet" / "config" / "settings.yml").write_text(
+        (RACINE / "code" / "temps-trajet" / "config" / "settings.yml").read_text(encoding="utf-8"), encoding="utf-8")
+    trajets = racine / "campagnes" / "trajets"
+    (trajets / "region").mkdir(parents=True)
+    source = f"{datetime.now(UTC).isoformat()},ign-geoplateforme/bdtopo-osrm/car/fastest\n"
+    entete = "origine,destination,minutes,km,date_calcul,source\n"
+    (trajets / "cache_trajets.csv").write_text(entete + "01001,01002,10.2,8," + source)
+    (trajets / "region" / "cache_01.csv").write_text(entete + "01002,01001,11.5,8," + source)
+    page = racine / "web" / "donnees" / "trajets"
+    page.mkdir(parents=True)
+    (page.parent / "communes.json").write_text(json.dumps([{"code": c} for c in ("01001", "01002", "01003")]))
+    (page / "01.json").write_text(json.dumps(
+        {"departement": "01", "paires": [0, 1, 99, 0, 2, 20, 2, 0, 21, 1, 2, 121, 2, 1, 50]}))
+
+
+def test_trajets_du_cache_du_precalcul_et_de_la_page(tmp_path: Path):
+    """Les trois sources servent, le cache l'emporte, et rien n'est redemandé à l'IGN."""
+
+    _depot_trajets(tmp_path)
+    communes = [CommuneEnrichie(ligne=i, code_commune=f"0100{i}", nom_commune="X", categorie="PC", territoire_EAR="N",
+                                population=900, source_population="fichier", logements=None,
+                                source_coordonnees="mairie", latitude=46.0 + i / 100, longitude=5.0)
+                for i in (1, 2, 3)]
+    paires, rapport, anomalies = module.trajets_depuis_cache(communes, tmp_path, 60, hors_ligne=True)
+    assert anomalies == [] and rapport["missing_or_expired"] == 0
+    assert [p for p in paires if p[0] != p[1]] == [
+        ("01001", "01002", 11), ("01001", "01003", 20), ("01002", "01001", 12), ("01003", "01001", 21), ("01003", "01002", 50)]
+    # Au-delà de 120 min, la page dit seulement « trop long » : la paire est à demander.
+    assert module.trajets_depuis_cache(communes, tmp_path, 150, hors_ligne=True)[1]["missing_or_expired"] == 1
+
+
+def test_assouplissements_en_clair(tmp_path: Path):
+    assert module.lire_assouplissements(tmp_path) == (None, [])
+    journal = tmp_path / "optimiseur" / "reports" / "journal_assouplissements.json"
+    journal.parent.mkdir(parents=True)
+    tentative = {"is_solution_accepted": False, "parameter_changes": []}
+    journal.write_text(json.dumps([tentative]))
+    assert module.lire_assouplissements(tmp_path) == (False, [])
+    change = {"parameter": "parameters.L", "old_value": 6, "new_value": 5, "reason": ""}
+    journal.write_text(json.dumps([tentative, {"is_solution_accepted": True, "parameter_changes": [change]}]))
+    trouvee, regles = module.lire_assouplissements(tmp_path)
+    assert trouvee and regles == ["Nombre minimal de coordonnateurs par session : 5 au lieu de 6"]

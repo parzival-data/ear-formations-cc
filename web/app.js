@@ -220,6 +220,9 @@
         const valeur = parseInt(e.target.value, 10);
         if (!(valeur > 0)) { e.target.value = etat.params[cle]; return; }
         if (valeur === etat.params[cle]) return;
+        const essai = { ...etat.params, [cle]: valeur };
+        e.target.setCustomValidity(essai.L > essai.Q ? "Le minimum de coordonnateurs par session dépasse le maximum." : "");
+        if (!e.target.reportValidity()) { e.target.value = etat.params[cle]; e.target.setCustomValidity(""); return; }
         etat.params[cle] = valeur;
         proposer();
       });
@@ -279,6 +282,7 @@
   /** Choix automatique des lieux de formation (liste nouvelle, sans répartition antérieure). */
   function proposer() {
     const numero = ++numeroCalcul;
+    $("lieux-modifies").hidden = true;
     // Hauteur gardée pendant le calcul : les boutons ne sautent pas sous le pointeur.
     $("bilan").style.minHeight = `${$("bilan").offsetHeight}px`;
     $("bilan").innerHTML = `<p class="attente" role="status">Recherche des meilleurs lieux de formation… (quelques secondes)</p>`;
@@ -331,6 +335,7 @@
   function recalculer(reconstruire) {
     if (reconstruire || !etat.modele) etat.modele = M.construireModele(etat.communes, etat.trajets, etat.regles, etat.params);
     etat.modele.params = etat.params;
+    $("lieux-modifies").hidden = false;
     if (!etat.sessions.length) {
       $("bilan").innerHTML = messages([["erreur", "Aucune session : ajoutez au moins une session."]]);
       $("sessions").innerHTML = "";
@@ -421,7 +426,7 @@
     let comparaison = "";
     if (auto && Math.abs(total - auto) > 0.5) {
       const ecart = (total / auto - 1) * 100;
-      comparaison = `<p>Vos modifications ${ecart > 0 ? "dégradent" : "améliorent"} la répartition de ${virgule(Math.abs(ecart))} % par rapport à la proposition automatique (score ${Math.round(total).toLocaleString("fr-FR")} contre ${Math.round(auto).toLocaleString("fr-FR")}, plus bas = mieux).</p>`;
+      comparaison = ecart > 1000 ? "" : `<p>Vos modifications ${ecart > 0 ? "dégradent" : "améliorent"} la répartition de ${virgule(Math.abs(ecart))} % par rapport à la proposition automatique (score ${Math.round(total).toLocaleString("fr-FR")} contre ${Math.round(auto).toLocaleString("fr-FR")}, plus bas = mieux).</p>`;
     } else if (etat.recherche) {
       const r = etat.recherche;
       const gain = r.objectifDepart > 0 ? (1 - r.objectifFinal / r.objectifDepart) * 100 : 0;
