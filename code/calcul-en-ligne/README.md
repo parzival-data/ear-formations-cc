@@ -38,7 +38,11 @@ Fichiers : `web/calcul-en-ligne.js` (chiffrement, API GitHub), `web/app.js` (ét
 ## Limites
 
 - Un mot de passe commun : pas d'accès par personne (le relais Cloudflare de D-042 le permettait, au prix d'un compte de plus).
-- Les trajets IGN absents du cache sont recalculés à chaque fois (5 par seconde) et ne sont pas gardés ; le code vient du dépôt public, qui doit donc être à jour (export).
+- **Durée** : 20 min quand tous les trajets sont connus. Une liste nouvelle demande encore à l'IGN les trajets que le précalcul régional ne couvre pas (vers les communes de moins de 500 habitants, ou à plus de 50 km) : environ 28 000 pour 543 communes, soit à peu près 1 h 35 de plus à 5 par seconde. Le précalcul est lu dans `web/donnees/trajets/` (le dépôt public n'a pas les caches régionaux).
+- Les trajets calculés sont gardés d'une demande à l'autre (`actions/cache`, effacé par GitHub après 7 jours sans calcul) : relancer la même liste ne redemande rien.
+- Au bout de 3 h 40, le calcul est arrêté et la page affiche « Échec » ; relancer reprend avec les trajets déjà obtenus.
+- Le code vient du dépôt public, qui doit donc être à jour (export).
+- Les lieux ajoutés ou retirés à la main sur la page ne sont pas transmis au solveur (la page le signale).
 - La machine de GitHub (2 cœurs) est sans doute moins rapide qu'un ordinateur récent : en 20 min, le CP-SAT peut finir un peu plus loin de l'optimum.
 
 ## Tests

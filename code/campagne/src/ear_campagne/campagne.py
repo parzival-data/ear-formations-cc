@@ -13,6 +13,7 @@ standard.
 from __future__ import annotations
 
 import csv
+import json
 import math
 import shutil
 import subprocess
@@ -131,12 +132,43 @@ def dossier_campagne(campagnes: Path, annee: int | str) -> Path:
     return base / f"essai-{n:02d}"
 
 
+PAGE_MINUTES_MAX = 120
+"""Au-delà, les données de la page disent seulement « trop long » (construire_donnees.py)."""
+
+
+def trajets_de_la_page(racine: Path, codes: set[str], T: int) -> dict[tuple[str, str], int]:
+    """Trajets IGN publiés avec la page (``web/donnees/trajets``), en minutes entières.
+
+    La copie publique du dépôt n'a pas les caches régionaux (trop lourds) : ces
+    fichiers en tiennent lieu, pour ne pas redemander à l'IGN des trajets déjà
+    calculés. Une paire à plus de ``PAGE_MINUTES_MAX`` y vaut
+    ``PAGE_MINUTES_MAX + 1`` : elle n'est reprise que si ``T`` ne dépasse pas ce seuil.
+    """
+
+    dossier = racine / "web" / "donnees"
+    if not (dossier / "communes.json").exists():
+        return {}
+    ordre = [c["code"] for c in json.loads((dossier / "communes.json").read_text(encoding="utf-8"))]
+    trajets: dict[tuple[str, str], int] = {}
+    for departement in sorted({c[:3] if c.startswith("97") else c[:2] for c in codes}):
+        chemin = dossier / "trajets" / f"{departement}.json"
+        if not chemin.exists():
+            continue
+        plat = json.loads(chemin.read_text(encoding="utf-8"))["paires"]
+        for i in range(0, len(plat), 3):
+            origine, destination, minutes = ordre[plat[i]], ordre[plat[i + 1]], plat[i + 2]
+            if origine in codes and destination in codes and (minutes <= PAGE_MINUTES_MAX or T <= PAGE_MINUTES_MAX):
+                trajets[(origine, destination)] = minutes
+    return trajets
+
+
 def trajets_depuis_cache(
     communes: list[CommuneEnrichie], racine: Path, T: int, *, hors_ligne: bool
 ) -> tuple[list[tuple[str, str, int]], dict[str, int], list[Anomalie]]:
     """Paires orientees a T minutes au plus, diagonales a 0 comprises.
 
-    Le cache commun (``campagnes/trajets/cache_trajets.csv``) est complete par
+    Sources, dans l'ordre : cache commun (``campagnes/trajets/cache_trajets.csv``)
+    et precalcul regional, puis donnees de la page. Le cache commun est complete par
     l'IGN pour les candidats absents ou perimes, sauf hors ligne : on s'arrete
     alors avec le nombre de trajets manquants. Les minutes sont arrondies au
     superieur, comme dans ``prepare-data``.
@@ -163,7 +195,15 @@ def trajets_depuis_cache(
         )
         for c in communes
     ]
-    rapport = compute_shared_routes(villes, settings, dry_run=hors_ligne)
+    codes = {c.code_commune for c in communes}
+    page = trajets_de_la_page(racine, codes, T)
+    rapport = compute_shared_routes(villes, settings, dry_run=hors_ligne, known=page.keys())
+    for _ in range(2):  # les succès sont gardés : seuls les échecs passagers de l'IGN sont repris
+        if not rapport.get("failed"):
+            break
+        calcules = rapport["computed"]
+        rapport = compute_shared_routes(villes, settings, known=page.keys())
+        rapport["computed"] += calcules
     if hors_ligne and rapport["missing_or_expired"]:
         return [], rapport, [
             Anomalie(
@@ -174,19 +214,22 @@ def trajets_depuis_cache(
     if rapport.get("failed"):
         return [], rapport, [Anomalie(f"{rapport['failed']} trajet(s) IGN en échec : relancer plus tard")]
 
-    codes = {c.code_commune for c in communes}
     maintenant = datetime.now(UTC)
     paires: list[tuple[str, str, int]] = [(c, c, 0) for c in sorted(codes)]
     cache = settings.shared_cache
-    with SharedRouteCache(cache.path, cache.seed_sqlite_path, max_age_years=cache.max_age_years) as journal:
+    lues: set[tuple[str, str]] = set()
+    with SharedRouteCache(cache.path, cache.seed_sqlite_path, max_age_years=cache.max_age_years,
+                          extra_paths=cache.region_paths()) as journal:
         for (origine, destination), trajet in journal.rows.items():
             if origine == destination or origine not in codes or destination not in codes:
                 continue
             if not trajet.fresh(maintenant, journal.max_age_years):
                 continue
+            lues.add((origine, destination))
             minutes = math.ceil(trajet.minutes)
             if minutes <= T:
                 paires.append((origine, destination, minutes))
+    paires.extend((o, d, m) for (o, d), m in page.items() if (o, d) not in lues and m <= T)
     paires.sort()
     return paires, rapport, []
 
@@ -260,6 +303,34 @@ def optimiser(racine: Path, config: Path, calcul: Path) -> int:
                 "--export", "--map", "--output-dir", str((calcul / "optimiseur").resolve())]
     with (calcul / "optimiseur.log").open("w", encoding="utf-8") as log:
         return subprocess.call(commande, cwd=racine / "code" / "optimiseur", stdout=log, stderr=subprocess.STDOUT)
+
+
+NOMS_REGLES = {
+    "parameters.T": LIBELLES["T"],
+    "parameters.Q": LIBELLES["Q"],
+    "parameters.L": LIBELLES["L"],
+    "parameters.formation_budgets.f": LIBELLES["f"],
+    "parameters.formation_budgets.k": LIBELLES["k"],
+}
+
+
+def lire_assouplissements(calcul: Path) -> tuple[bool | None, list[str]]:
+    """(solution trouvée, règles assouplies en clair) d'après le journal de l'optimiseur.
+
+    ``None`` si le journal manque : l'optimiseur s'est arrêté avant la fin.
+    """
+
+    chemin = calcul / "optimiseur" / "reports" / "journal_assouplissements.json"
+    if not chemin.exists():
+        return None, []
+    retenue = next((t for t in json.loads(chemin.read_text(encoding="utf-8")) if t["is_solution_accepted"]), None)
+    if retenue is None:
+        return False, []
+    regles = [f"{NOMS_REGLES[c['parameter']]} : {c['new_value']} au lieu de {c['old_value']}"
+              for c in retenue["parameter_changes"] if c["parameter"] in NOMS_REGLES]
+    if retenue["parameter_changes"] and not regles:
+        regles = ["coûts internes (mixité ou taille des lieux) ajustés ; vos cinq règles sont respectées"]
+    return True, regles
 
 
 def ranger_resultats(calcul: Path, resultats: Path, annee: int | str) -> list[str]:
@@ -371,9 +442,19 @@ def lancer_campagne(
     absents = ranger_resultats(calcul, dossier / "resultats", annee)
     duree = round((time.monotonic() - debut) / 60, 1)
     journal.append(f"- Durée : {duree} min")
+    trouvee, assouplies = lire_assouplissements(calcul)
+    if trouvee is False:
+        return arreter("Aucune répartition ne respecte les règles, même légèrement assouplies.",
+                       [Anomalie("essayer plus de sessions, un trajet maximal plus long ou un minimum "
+                                 "de coordonnateurs par session plus bas")])
     if code_retour != 0 or absents:
         return arreter("Optimisation sans résultat complet (voir calcul/optimiseur.log).",
                        [Anomalie(f"fichier absent : {nom}") for nom in absents])
+    if assouplies:
+        afficher("Attention : règles impossibles à respecter telles quelles, le calcul les a assouplies :")
+        for regle in assouplies:
+            afficher(f"  - {regle}")
+        journal.append("- Règles assouplies : " + " ; ".join(assouplies))
     journal.append("- Statut : **terminé**")
     ecrire_journal(dossier, journal)
     afficher(f"Terminé en {duree} min. Résultats : {dossier / 'resultats'}")
