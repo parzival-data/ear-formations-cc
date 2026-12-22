@@ -701,18 +701,142 @@
     $("adresse-secours").innerHTML = `<span class="aide">Votre messagerie devrait s'ouvrir. Sinon, écrivez vous-même l'e-mail en joignant les deux fichiers.</span>`;
   }
 
-  // ------------------------------------------------------------ calcul en ligne (D-042)
+  // ------------------------------------------------------------ calcul en ligne (D-043)
 
-  function adresseRelais() {
-    const meta = document.querySelector('meta[name="relais-calcul"]');
-    const adresse = meta ? meta.content.trim() : "";
-    return /^https:\/\/[^\s"'<>]+$/.test(adresse) ? adresse.replace(/\/+$/, "") : "";
+  const CEL = window.CalculEnLigne;
+  const CLE_DEMANDES = "ear-demandes-en-ligne";
+  const enLigne = { acces: null, depot: null, minuterie: null };
+
+  function demandesMemorisees() {
+    try {
+      const liste = JSON.parse(lireMemoire(CLE_DEMANDES) || "[]");
+      return Array.isArray(liste) ? liste.filter((d) => d && CEL.RE_ID.test(d.id)) : [];
+    } catch (e) { return []; }
   }
 
-  function ouvrirRelais() {
-    const p = new URLSearchParams({ annee: etat.annee === M.ESSAI ? "essai" : String(etat.annee) });
-    for (const cle of ["T", "Q", "L", "f", "k"]) if (etat.params[cle] !== undefined) p.set(cle, etat.params[cle]);
-    window.open(`${adresseRelais()}/?${p}`, "_blank", "noopener");
+  function memoriserDemandes(liste) {
+    ecrireMemoire(CLE_DEMANDES, JSON.stringify(liste.slice(0, 20)));
+  }
+
+  async function chargerAcces() {
+    try {
+      const r = await fetch("donnees/acces.json", { cache: "no-store" });
+      if (!r.ok) return;
+      const acces = await r.json();
+      if (!acces || acces.version !== 1) return;
+      enLigne.acces = acces;
+      $("calcul-en-ligne").hidden = false;
+      if (demandesMemorisees().length) {
+        $("etape-resultats").hidden = false;
+        $("deverrouiller").hidden = false;
+        afficherDemandes({});
+      }
+    } catch (e) { /* pas d'accès : seul l'envoi par e-mail est proposé */ }
+  }
+
+  async function ouvrir(motDePasse) {
+    if (!enLigne.depot) enLigne.depot = new CEL.Depot(await CEL.dechiffrer(enLigne.acces, motDePasse));
+    return enLigne.depot;
+  }
+
+  async function lancerEnLigne() {
+    const bouton = $("lancer-en-ligne");
+    const retour = $("retour-en-ligne");
+    if (!etat.communes.length || !etat.resultat) { retour.textContent = "Déposez d'abord le fichier des communes."; return; }
+    bouton.disabled = true;
+    retour.className = "aide";
+    retour.textContent = "Vérification du mot de passe…";
+    try {
+      const depot = await ouvrir($("mot-de-passe").value);
+      const id = crypto.randomUUID();
+      const p = etat.params;
+      const demande = {
+        annee: etat.annee === M.ESSAI ? "essai" : etat.annee,
+        regles: { T: p.T, Q: p.Q, L: p.L, f: p.f, k: p.k },
+        remarque: $("remarque").value.trim().slice(0, 1000),
+        cree: new Date().toISOString(),
+        communes: etat.communes.length,
+      };
+      retour.textContent = "Envoi du fichier…";
+      await depot.deposer(id, nomCommunesCsv(), new TextEncoder().encode(communesCsv()), demande);
+      memoriserDemandes([{ id, cree: demande.cree, annee: demande.annee, communes: demande.communes }, ...demandesMemorisees()]);
+      retour.textContent = "Demande envoyée : suivez-la dans « Calculs en ligne », en bas de la page.";
+      $("etape-resultats").hidden = false;
+      $("deverrouiller").hidden = true;
+      await suivre();
+      $("etape-resultats").scrollIntoView({ behavior: "smooth" });
+    } catch (e) {
+      retour.className = "erreur";
+      retour.textContent = e.message;
+    } finally {
+      bouton.disabled = false;
+    }
+  }
+
+  async function afficherEnLigne() {
+    const bouton = $("afficher-en-ligne");
+    bouton.disabled = true;
+    try {
+      await ouvrir($("mot-de-passe-suivi").value);
+      $("deverrouiller").hidden = true;
+      await suivre();
+    } catch (e) {
+      $("liste-en-ligne").prepend(Object.assign(document.createElement("p"), { className: "erreur", textContent: e.message }));
+    } finally {
+      bouton.disabled = false;
+    }
+  }
+
+  async function suivre() {
+    clearTimeout(enLigne.minuterie);
+    const liste = demandesMemorisees();
+    const etats = {};
+    await Promise.all(liste.map(async (d) => {
+      try {
+        const e = (await enLigne.depot.etat(d.id)) || { etat: "attente", messages: [] };
+        if (e.etat === "termine" || e.etat === "echec") e.resultats = await enLigne.depot.resultats(d.id);
+        etats[d.id] = e;
+      } catch (err) {
+        etats[d.id] = { etat: "inconnu", messages: [err.message] };
+      }
+    }));
+    afficherDemandes(etats);
+    if (Object.values(etats).some((e) => !CEL.FINAUX.has(e.etat))) enLigne.minuterie = setTimeout(suivre, 30000);
+  }
+
+  function afficherDemandes(etats) {
+    const zone = $("liste-en-ligne");
+    zone.replaceChildren();
+    for (const d of demandesMemorisees()) {
+      const e = etats[d.id];
+      const bloc = document.createElement("div");
+      bloc.className = "demande-en-ligne";
+      const titre = document.createElement("div");
+      const libelle = e ? (CEL.ETATS[e.etat] || "état inconnu") : "état masqué (mot de passe demandé)";
+      titre.innerHTML = `<b>${echapper(libelle[0].toUpperCase() + libelle.slice(1))}</b> <span class="aide">· ${d.annee === "essai" ? "essai" : `EAR ${echapper(d.annee)}`} · ${echapper(d.communes || "?")} communes · envoyée le ${echapper(new Date(d.cree).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" }))}</span>`;
+      bloc.append(titre);
+      if (e && e.resultats && e.resultats.length) {
+        const boutons = document.createElement("div");
+        boutons.className = "gros";
+        for (const nom of e.resultats) {
+          const b = document.createElement("button");
+          b.className = nom.endsWith(".xlsx") ? "" : "second";
+          b.textContent = `Télécharger ${nom}`;
+          b.addEventListener("click", async () => {
+            try { telecharger(nom, await enLigne.depot.telecharger(d.id, nom)); } catch (err) { b.textContent = err.message; }
+          });
+          boutons.append(b);
+        }
+        bloc.append(boutons);
+      }
+      if (e && e.messages && e.messages.length && e.etat !== "attente") {
+        const journal = document.createElement("div");
+        journal.className = "journal-en-ligne";
+        journal.textContent = e.messages.join("\n");
+        bloc.append(journal);
+      }
+      zone.append(bloc);
+    }
   }
 
   // ------------------------------------------------------------ démarrage
@@ -737,16 +861,15 @@
     $("telecharger-envoi").addEventListener("click", telechargerEnvoi);
     $("etape-envoi").addEventListener("focusin", () => etape(3));
     $("ecrire-mail").addEventListener("click", ecrireMail);
-    if (adresseRelais()) {
-      $("calcul-en-ligne").hidden = false;
-      $("ouvrir-relais").addEventListener("click", ouvrirRelais);
-    }
+    $("lancer-en-ligne").addEventListener("click", lancerEnLigne);
+    $("afficher-en-ligne").addEventListener("click", afficherEnLigne);
     $("destinataire").value = lireMemoire(CLE_DESTINATAIRE);
   }
 
   initialiserAnnee();
   brancher();
   boutonsResultat(false);
+  chargerAcces();
   chargerDonnees()
     .then(initialiserParametres)
     .catch((e) => {
