@@ -7,7 +7,7 @@ from pathlib import Path
 
 from cc_formation_optimizer.config import load_config
 from cc_formation_optimizer.data_loading import load_communes, load_compatibilities, load_travel_times
-from cc_formation_optimizer.map_export import MASSIFS, MOTIFS, _couleurs, export_solution_map
+from cc_formation_optimizer.map_export import COULEURS, MASSIFS, MOTIFS, _couleurs, export_solution_map
 from cc_formation_optimizer.model_builder import build_model
 from cc_formation_optimizer.parameters import build_derived_parameters
 from cc_formation_optimizer.solution_extractor import extract_solution
@@ -120,6 +120,20 @@ def test_neighbour_sessions_have_different_colours() -> None:
 
     assert len(colours) == 12
     assert all(colours[f"{i}_1"] != colours[f"{i + 1}_1"] for i in range(11))
+
+
+def test_no_session_colour_looks_like_the_massifs() -> None:
+    def rgb(couleur: str) -> list[int]:
+        return [int(couleur[i : i + 2], 16) for i in (1, 3, 5)]
+
+    page = (RACINE / "web" / "app.js").read_text(encoding="utf-8")
+    palette = re.search(r"const COULEURS = (\[[^\]]*\])", page).group(1)
+    massif = re.search(r'const MASSIF = "(#\w{6})"', page).group(1)
+
+    assert tuple(json.loads(palette)) == COULEURS
+    for couleur in COULEURS:
+        ecart = sum((a - b) ** 2 for a, b in zip(rgb(couleur), rgb(massif), strict=True)) ** 0.5
+        assert ecart > 100, f"{couleur} se confond avec les massifs ({massif})"
 
 
 def test_map_export_documents_missing_coordinates(tmp_path: Path, valid_solution_bundle) -> None:
