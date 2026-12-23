@@ -22,8 +22,8 @@ from cc_formation_optimizer.solution_extractor import ExtractedSolution
 from cc_formation_optimizer.validation import ValidationReport
 
 
-# Memes dix couleurs que la carte de la page web (``web/app.js``).
-COULEURS = ("#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22")
+# Memes dix couleurs que la carte de la page web (``web/app.js``), aucune proche du marron des massifs.
+COULEURS = ("#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#14285f", "#e377c2", "#7f7f7f", "#bcbd22")
 
 # Copie de ``web/donnees/massifs.json`` (la carte est un fichier autonome) ; un test verifie l'egalite.
 MASSIFS: dict[str, list[list[float]]] = {

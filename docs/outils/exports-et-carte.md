@@ -31,7 +31,7 @@ Seuils dans `exports.alerts` de la configuration : `capacity_close_ratio` 0,9 (s
 
 ## Carte
 
-Page HTML autonome, dans le style de la carte de la page web (D-046) : petit point = commune, gros point cerclé = lieu de formation (disque central d'une autre couleur s'il accueille deux sessions), couleur = session, traits vers le lieu affichés d'office, 13 grands massifs en trait marron épais.
+Page HTML autonome, dans le style de la carte de la page web (D-046) : petit point = commune, gros point cerclé = lieu de formation (disque central d'une autre couleur s'il accueille deux sessions), couleur = session (jamais proche du marron des massifs), traits vers le lieu affichés d'office, 13 grands massifs en trait marron épais.
 
 - **Seule alerte visuelle** : le trajet long (`travel_close_ratio`, 90 % de T ou plus), en trait épais et dans la colonne « À vérifier ». Les autres motifs des CSV restent dans l'infobulle et le détail, traduits (« À noter »).
 - Les numéros de session sont ceux de la feuille « Sessions » du classeur.
