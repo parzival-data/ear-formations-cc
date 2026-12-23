@@ -1,6 +1,6 @@
 /* Calcul de la proposition dans un fil à part : la page reste réactive pendant la recherche locale. */
 /* global importScripts, Moteur */
-importScripts("moteur.js?v=20261222d");
+importScripts("moteur.js?v=7ce298c1c4");
 
 self.onmessage = (e) => {
   const { communes, minutes, regles, params } = e.data;

@@ -123,6 +123,7 @@ relaxation:
   description: Parametres du workflow solve-relaxed.
   fields:
     enabled: Active ou non les niveaux apres la configuration initiale.
+    total_time_limit_seconds: Duree totale maximale, toutes tentatives comprises (sans limite si absente).
     w_m_values: Valeurs candidates du poids de mixite.
     tpc_eligibility_cost_factors: Facteurs de reduction des couts e_TPC.
     T_increase_factors: Facteurs d'augmentation du seuil T.

@@ -119,6 +119,7 @@ solver:
 
 relaxation:
   enabled: true
+  total_time_limit_seconds: 5400  # toutes tentatives comprises ; l'action en ligne s'arrête à 220 min, trajets IGN compris
   w_m_values: [250, 100, 50]
   tpc_eligibility_cost_factors: [0.75, 0.5, 0.25]
   T_increase_factors: [1.10, 1.20, 1.30]

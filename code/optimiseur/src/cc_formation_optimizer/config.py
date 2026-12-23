@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import ceil
 from pathlib import Path
 from typing import Any
 
@@ -344,6 +345,28 @@ def validate_config(config: OptimizerConfig) -> None:
         raise ConfigError("Le cout infinity doit etre strictement positif.")
     if not params.eligibility_costs.population_bands:
         raise ConfigError("Au moins une bande de cout d'eligibilite est requise.")
+
+
+def relaxed_T_values(T: int, relaxation: dict[str, Any]) -> list[int]:
+    """Seuils de trajet essayes par le niveau A-4, dans l'ordre configure.
+
+    Source unique de la formule : la campagne s'en sert aussi pour savoir
+    jusqu'a quelle duree fournir les trajets a l'optimiseur.
+
+    Parameters
+    ----------
+    T : int
+        Seuil de trajet initial, en minutes.
+    relaxation : dict[str, Any]
+        Section ``relaxation`` de la configuration.
+
+    Returns
+    -------
+    list[int]
+        ``ceil(T * facteur)`` pour chaque facteur de ``T_increase_factors``.
+    """
+
+    return [int(ceil(T * float(factor))) for factor in relaxation.get("T_increase_factors", [])]
 
 
 def _parse_config(raw: dict[str, Any]) -> OptimizerConfig:

@@ -89,6 +89,14 @@
     return { indices: trouves, anomalies };
   }
 
+  /**
+   * Ligne des en-têtes parmi les premières lignes d'une feuille (un titre peut
+   * les précéder), ou -1 si aucune ne contient les trois colonnes obligatoires.
+   */
+  function trouverEntetes(lignes, profondeur = 10) {
+    return lignes.slice(0, profondeur).findIndex((l) => !detecterColonnes(l.map((v) => String(v == null ? "" : v))).anomalies.length);
+  }
+
   function normaliserCode(valeur) {
     let texte = String(valeur == null ? "" : valeur).trim().toUpperCase();
     if (/^\d+\.0$/.test(texte)) texte = texte.slice(0, -2);
@@ -107,14 +115,15 @@
     return parseInt(texte, 10);
   }
 
-  function controlerTableau(entetes, lignes) {
+  /** `premiere` : numéro, dans le tableur, de la première ligne de données. */
+  function controlerTableau(entetes, lignes, premiere = 2) {
     entetes = entetes.map((e) => String(e == null ? "" : e));
     const { indices, anomalies } = detecterColonnes(entetes);
     const resultat = { communes: [], anomalies: [...anomalies] };
     if (anomalies.length) return resultat;
     const vus = new Map();
     lignes.forEach((brute, position) => {
-      const ligne = position + 2;
+      const ligne = position + premiere;
       const cellules = brute.map((v) => String(v == null ? "" : v).trim());
       if (!cellules.some(Boolean)) return;
       const cellule = (cle) => (indices[cle] != null && indices[cle] < cellules.length ? cellules[indices[cle]] : "");
@@ -223,6 +232,11 @@
 
   // ------------------------------------------------------------------ modèle
 
+  // Entre 50 et 60 min estimées, 3 trajets sur 10 dépassent 60 min en réalité (mesuré le 23/12/2026
+  // sur les temps IGN de la page) : on les évite quand un autre lieu convient, sans les interdire.
+  const MARGE_ESTIMATION = 10;
+  const PENALITE_ESTIMATION = 15;
+
   function distanceKm(a, b) {
     const r = Math.PI / 180;
     const dLat = (b.lat - a.lat) * r;
@@ -308,13 +322,23 @@
     return { communes, parCode, tau, q, ePC, eTPC, slots, estimees, estimes, params, regles };
   }
 
+  /** Trajet estimé si près du maximum que le vrai trajet peut le dépasser. */
+  function estimationRisquee(modele, cle) {
+    return modele.estimes.has(cle) && modele.tau.get(cle) > modele.params.T - MARGE_ESTIMATION;
+  }
+
+  /**
+   * Coût d'un rattachement pour le choix (flot), ou null s'il est interdit. Une
+   * estimation risquée est pénalisée ici seulement : trajet et score affichés n'en tiennent pas compte.
+   */
   function coutArc(modele, code, session) {
     const t = modele.tau.get(code + "|" + session.pivot);
     if (t === undefined) return null;
     const categorie = modele.parCode.get(code).categorie;
     if (session.type === "TPC" && categorie === "PC") return null;
     const w = modele.regles.objective_weights;
-    return w.w_t * t + (session.type === "PC" && categorie === "TPC" ? w.w_m : 0);
+    const prudence = estimationRisquee(modele, code + "|" + session.pivot) ? PENALITE_ESTIMATION : 0;
+    return w.w_t * (t + prudence) + (session.type === "PC" && categorie === "TPC" ? w.w_m : 0);
   }
 
   // -------------------------------------------------------------- flot
@@ -636,6 +660,7 @@
     const pcEnTPC = [];
     let cc = 0;
     let ccEstimes = 0;
+    const risques = [];
     let cc30 = 0;
     let minutes = 0;
     for (const c of modele.communes) {
@@ -655,6 +680,7 @@
       minutes += q * (t || 0);
       if (t !== undefined && t <= 30) cc30 += q;
       if (modele.estimes.has(cle)) ccEstimes += q;
+      if (estimationRisquee(modele, cle)) risques.push(c.nom);
     }
     const sessionsPleines = resultat.sessions.filter((s) => charge.get(s.id) > Q);
     const sessionsMaigres = resultat.sessions.filter((s) => (charge.get(s.id) || 0) < L);
@@ -678,13 +704,16 @@
       { libelle: "Nombre de sessions par lieu respecté", ok: !lieuxSatures.length, grave: true, detail: `${lieuxSatures.length} lieu(x)${extrait(lieuxSatures)}` },
       { libelle: "Lieux assez peuplés pour leur session", ok: !lieuxInterdits.length, grave: true, detail: `${lieuxInterdits.length} lieu(x)${extrait(lieuxInterdits)}` },
       {
-        libelle: "Objectif recalculé identique", ok: !resultat.objectif || Math.abs(objectif.total - resultat.objectif.total) < 1e-6,
+        libelle: "Vérification interne du calcul", ok: !resultat.objectif || Math.abs(objectif.total - resultat.objectif.total) < 1e-6,
         grave: true, detail: `${Math.round(objectif.total)}`,
       },
     ];
     if ((modele.params.imposes || []).length) {
       const manquants = imposesManquants(modele, resultat.sessions).map((lieu) => modele.parCode.get(lieu.code).nom);
       controles.push({ libelle: "Une session dans chaque lieu imposé", ok: !manquants.length, grave: true, detail: `${manquants.length} sans session${extrait(manquants)}` });
+    }
+    if (modele.estimes.size) {
+      controles.push({ libelle: "Aucun trajet estimé près du maximum", ok: !risques.length, grave: false, detail: `${risques.length} commune(s)${extrait(risques)}` });
     }
     const partEstimee = cc ? ccEstimes / cc : 0;
     const graves = controles.filter((c) => !c.ok && c.grave).length;
@@ -697,7 +726,7 @@
       controles,
       objectif,
       indicateurs: {
-        cc, partEstimee, part30: cc ? cc30 / cc : 0, moyen: cc ? minutes / cc : 0,
+        cc, partEstimee, risques: risques.length, part30: cc ? cc30 / cc : 0, moyen: cc ? minutes / cc : 0,
         remplissage: resultat.sessions.length ? cc / (resultat.sessions.length * Q) : 0,
       },
     };
@@ -1111,7 +1140,8 @@
 
   return {
     LIBELLES, ESSAI, PENALITE_NON_AFFECTE, normaliserEntete, controlerTableau, verifierNomFichier, texteAnomalie,
-    departementDuCode, infoGeoApi, enrichir, indexerTrajets, ajouterTrajets, controlerSolution, construireModele, coutArc, resoudreFlot, reaffecter,
+    departementDuCode, infoGeoApi, enrichir, indexerTrajets, ajouterTrajets, controlerSolution, construireModele, coutArc, estimationRisquee, trouverEntetes,
+    resoudreFlot, reaffecter,
     calculerObjectif, distanceKm, estimerMinutes, proposerSessions, scoreRepartition, evaluerRapide,
     typesImposes, imposesManquants, estImposee,
   };

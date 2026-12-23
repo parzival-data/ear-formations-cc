@@ -8,7 +8,7 @@
 <title>Préparer l'accès au calcul en ligne</title>
 <style>
   :root { color-scheme: light dark; --accent: #0f417a; --fond: #f5f5f7; --carte: #fff; --texte: #1d1d1f; --doux: #6e6e73; --ko: #b3261e; --ok: #1f7a3a; }
-  @media (prefers-color-scheme: dark) { :root { --accent: #6aa3e8; --fond: #000; --carte: #1c1c1e; --texte: #f5f5f7; --doux: #a1a1a6; --ko: #ff6b61; --ok: #5ccf7d; } }
+  @media (prefers-color-scheme: dark) { :root { --accent: #2f6db5; --fond: #000; --carte: #1c1c1e; --texte: #f5f5f7; --doux: #a1a1a6; --ko: #ff6b61; --ok: #5ccf7d; } }
   body { margin: 0; background: var(--fond); color: var(--texte); font: 16px/1.5 -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
   main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
   section { background: var(--carte); border-radius: 16px; padding: 22px; margin: 18px 0; }
@@ -24,7 +24,7 @@
 <body>
 <main>
   <h1>Préparer l'accès au calcul en ligne</h1>
-  <p class="aide">Page réservée à la personne qui gère l'outil. Tout se passe dans ce navigateur : le jeton n'est envoyé qu'à GitHub, pour vérifier qu'il ouvre bien le dépôt des calculs.</p>
+  <p class="aide">Page réservée à la personne qui gère l'outil. Tout se passe dans ce navigateur : le jeton n'est envoyé qu'à GitHub, pour vérifier qu'il ouvre le dépôt des calculs et aucun autre dépôt privé.</p>
   <section>
     <label>Jeton GitHub à grain fin (commence par <code>github_pat_</code>)
       <input type="password" id="jeton" autocomplete="off" spellcheck="false"></label>
@@ -42,7 +42,7 @@
     <p class="aide">À placer dans <code>web/donnees/acces.json</code> du dépôt du stage (ou à envoyer à Claude). Pour retirer l'accès à tout le monde : supprimer le jeton dans les réglages GitHub.</p>
   </section>
 </main>
-<script src="calcul-en-ligne.js?v=20261222b"></script>
-<script src="acces.js?v=20261222"></script>
+<script src="calcul-en-ligne.js?v=60b8db9090"></script>
+<script src="acces.js?v=826df78b3d"></script>
 </body>
 </html>

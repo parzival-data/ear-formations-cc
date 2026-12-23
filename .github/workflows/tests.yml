@@ -17,7 +17,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -e ".[dev,xlsx]"
+      - run: python -m pip install -c ../contraintes.txt pip setuptools wheel
+      - run: python -m pip install -c ../contraintes.txt --build-constraint ../contraintes.txt -e ".[dev,xlsx]"
       - run: python -m pytest -q
   lanceur:
     runs-on: ubuntu-latest
@@ -27,8 +28,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -U pip setuptools wheel
-      - run: python -m pip install -e "code/optimiseur" -e "code/temps-trajet"
+      - run: python -m pip install -c code/contraintes.txt pip setuptools wheel
+      - run: python -m pip install -c code/contraintes.txt --build-constraint code/contraintes.txt -e "code/optimiseur" -e "code/temps-trajet"
       - run: python lancer.py
       - run: python lancer.py mini-test
   temps-trajet:
@@ -42,8 +43,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -U pip setuptools wheel
-      - run: python -m pip install -e ".[dev]"
+      - run: python -m pip install -c ../contraintes.txt pip setuptools wheel
+      - run: python -m pip install -c ../contraintes.txt --build-constraint ../contraintes.txt -e ".[dev]"
       - run: python -m pytest -q
   campagne:
     runs-on: ubuntu-latest
@@ -56,7 +57,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -e ".[dev,tableurs]" -e ../temps-trajet -e ../optimiseur
+      - run: python -m pip install -c ../contraintes.txt pip setuptools wheel
+      - run: python -m pip install -c ../contraintes.txt --build-constraint ../contraintes.txt -e ".[dev,tableurs]" -e ../temps-trajet -e ../optimiseur
       - run: python -m pytest -q
   page-web:
     runs-on: ubuntu-latest
@@ -66,7 +68,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - run: node --test web/tests/moteur.test.js web/tests/calcul-en-ligne.test.js
+      - run: node --test web/tests/moteur.test.js web/tests/calcul-en-ligne.test.js code/calcul-en-ligne/tests/acces.test.js
   calcul-en-ligne:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -75,5 +77,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -e "code/campagne[dev]"
+      - run: python -m pip install -c code/contraintes.txt pip setuptools wheel
+      - run: python -m pip install -c code/contraintes.txt --build-constraint code/contraintes.txt -e "code/campagne[dev]"
       - run: python -m pytest -q code/calcul-en-ligne/tests
+      # L'export n'existe que dans le dépôt privé ; ce fichier est aussi copié dans le dépôt public.
+      - if: hashFiles('outils/publier/exporter.py') != ''
+        run: python -m pytest -q outils/publier/tests

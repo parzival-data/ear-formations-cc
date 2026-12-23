@@ -249,6 +249,23 @@ def test_failure_is_counted_and_retried(settings):
         assert report["computed"] == 0
 
 
+def test_only_ign_no_path_404_is_set_aside(settings):
+    """Le 404 « No path found » est écarté si l'appelant le demande ; tout autre 404 reste un échec."""
+
+    reponse = {"json": {"error": {"message": "No path found"}}}
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(404, **reponse))) as http:
+        client = IgnRouteClient(settings.ign, client=http, rate_limiter=SharedRateLimiter(100))
+        assert compute_shared_routes(CITIES, settings, client=client, now=NOW)["failed"] == 1
+        ecartes = []
+        report = compute_shared_routes(CITIES, settings, client=client, now=NOW, no_path=ecartes)
+        assert ecartes == [("2A001", "01001")]
+        assert (report["computed"], report["failed"]) == (0, 0)
+        reponse = {"json": {"error": {"message": "Not found"}}}
+        ecartes.clear()
+        assert compute_shared_routes(CITIES, settings, client=client, now=NOW, no_path=ecartes)["failed"] == 1
+        assert ecartes == []
+
+
 SEED_STAGE = Path(__file__).resolve().parents[3] / "donnees/cache/travel_times.sqlite"
 
 

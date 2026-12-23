@@ -2,18 +2,38 @@
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
-  const C = window.CalculEnLigne;
 
-  async function verifier(jeton, depot) {
-    const r = await fetch(`https://api.github.com/repos/${depot}`, {
+  /** Refuse un jeton qui n'ouvre pas le dépôt des calculs, ou qui ouvre un autre dépôt privé. */
+  async function verifier(jeton, depot, f = (...a) => fetch(...a)) {
+    const appel = (chemin) => f(`https://api.github.com${chemin}`, {
       headers: { Authorization: `Bearer ${jeton}`, Accept: "application/vnd.github+json" },
+      cache: "no-store",
     });
+    const r = await appel(`/repos/${depot}`);
     if (r.status === 401) throw new Error("Jeton refusé par GitHub (expiré, mal copié ou supprimé).");
     if (r.status === 404) throw new Error("Ce jeton n'ouvre pas ce dépôt : vérifiez « Only select repositories ».");
     if (!r.ok) throw new Error(`GitHub a répondu ${r.status}.`);
     const infos = await r.json();
     if (!infos.private) throw new Error("Le dépôt des calculs doit être privé.");
+
+    // Le mot de passe est partagé : le jeton ne doit donner accès à rien d'autre.
+    const liste = await appel("/user/repos?visibility=private&per_page=100");
+    if (!liste.ok) throw new Error(`Impossible de vérifier que le jeton n'ouvre rien d'autre (GitHub a répondu ${liste.status}). Réessayez.`);
+    const autres = (await liste.json()).map((d) => d.full_name).filter((nom) => nom.toLowerCase() !== depot.toLowerCase());
+    for (const nom of autres) {
+      // La liste seule ne prouve pas l'accès : on essaie d'ouvrir le dépôt.
+      const essai = await appel(`/repos/${nom}`);
+      if (essai.status === 404 || essai.status === 403) continue;
+      if (!essai.ok) throw new Error(`Impossible de vérifier l'accès du jeton à ${nom} (GitHub a répondu ${essai.status}). Réessayez.`);
+      throw new Error(`Jeton trop large : il ouvre aussi ${nom}. Créez-en un autre avec « Only select repositories » et ${depot} seulement, puis supprimez celui-ci.`);
+    }
   }
+
+  if (typeof module !== "undefined" && module.exports) { // tests Node
+    module.exports = { verifier };
+    return;
+  }
+  const C = window.CalculEnLigne;
 
   async function preparer() {
     const jeton = $("jeton").value.trim();

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from cc_formation_optimizer.export import ASSIGNMENT_COLUMNS, SESSION_COLUMNS, ExportError, export_solution
+from cc_formation_optimizer.export import ASSIGNMENT_COLUMNS, SESSION_COLUMNS, ExportError, export_solution, mean_travel_per_cc
 
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -49,6 +49,19 @@ def test_export_statistics_json_contains_required_keys(tmp_path: Path, valid_sol
     assert payload["sessions_ouvertes"] == len(solution.sessions)
     assert payload["Q"] == config.parameters.Q
     assert payload["T"] == config.parameters.T
+
+
+def test_mean_travel_is_weighted_by_cc_in_a_separate_key(tmp_path: Path, valid_solution_bundle) -> None:
+    config_path, config, bundle, solution, report, communes = valid_solution_bundle
+
+    result = export_solution(solution, report, bundle, config, config_path, communes, tmp_path)
+    payload = json.loads(result.statistics_json.read_text(encoding="utf-8"))
+    travels = [(a.nombre_CC, a.temps_trajet_minutes) for a in solution.assignments]
+
+    assert payload["temps_moyen_global"] == round(sum(t for _, t in travels) / len(travels), 2)
+    assert payload["temps_moyen_par_CC"] == round(sum(n * t for n, t in travels) / sum(n for n, _ in travels), 1)
+    assert mean_travel_per_cc([]) == 0
+    assert mean_travel_per_cc([{"nombre_CC": 2, "temps_trajet_minutes": 0}, {"nombre_CC": 1, "temps_trajet_minutes": 30}]) == 10
 
 
 def test_export_refuses_invalid_validation_report(tmp_path: Path, valid_solution_bundle) -> None:
