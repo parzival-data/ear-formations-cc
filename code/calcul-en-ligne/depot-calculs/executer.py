@@ -31,9 +31,12 @@ from pathlib import Path
 RE_ID = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 RE_FICHIER = re.compile(r"^communes_(?:ear\d{4}|essai)\.(?:csv|ods|xlsx)$")
 TAILLE_MAX = 2 * 1024 * 1024
-FINAUX = {"termine", "echec", "refuse"}
+FINAUX = ("termine", "echec", "refuse")  # tuple : « in » accepte alors toute valeur lue dans un JSON
 # Règles (D-026) : clé -> (minimum, maximum).
 BORNES = {"T": (5, 240), "Q": (1, 200), "L": (1, 200), "f": (1, 500), "k": (1, 500)}
+# Noms des règles, pour les messages lus sur la page.
+NOMS_REGLES = {"T": "Trajet maximal", "Q": "Coordonnateurs au plus par session",
+               "L": "Coordonnateurs au moins par session", "f": "Sessions PC au plus", "k": "Sessions TPC au plus"}
 LIEUX_MAX = 100
 RE_LIEU = re.compile(r"^(?:\d{5}|2[AB]\d{3})$")
 
@@ -43,10 +46,13 @@ def maintenant() -> str:
 
 
 def lire_json(chemin: Path) -> dict:
+    """Objet JSON du fichier ; ``{}`` s'il est absent, illisible ou d'une autre forme."""
+
     try:
-        return json.loads(chemin.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        contenu = json.loads(chemin.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
         return {}
+    return contenu if isinstance(contenu, dict) else {}
 
 
 def ecrire_etat(dossier: Path, etat: str, messages: list[str], **autres) -> None:
@@ -59,34 +65,35 @@ def controler(dossier: Path, annee_courante: int) -> tuple[dict | None, Path | N
 
     demande = lire_json(dossier / "demande.json")
     if not demande:
-        return None, None, "demande.json illisible"
+        return None, None, "elle est illisible. Déposez à nouveau le fichier sur la page"
     annee = demande.get("annee")
     if annee != "essai" and not (isinstance(annee, int) and annee_courante - 1 <= annee <= annee_courante + 5):
-        return None, None, "année de l'EAR invalide"
+        return None, None, f"l'année de l'EAR doit être comprise entre {annee_courante - 1} et {annee_courante + 5}"
     regles = demande.get("regles")
     if not isinstance(regles, dict):
-        return None, None, "règles absentes"
+        return None, None, "les règles sont absentes. Rechargez la page, puis relancez le calcul"
     for cle, (mini, maxi) in BORNES.items():
         valeur = regles.get(cle)
         if not isinstance(valeur, int) or isinstance(valeur, bool) or not mini <= valeur <= maxi:
-            return None, None, f"règle {cle} invalide"
+            unite = " minutes" if cle == "T" else ""
+            return None, None, f"« {NOMS_REGLES[cle]} » doit être un nombre entier compris entre {mini} et {maxi}{unite}"
     if regles["L"] > regles["Q"]:
-        return None, None, "minimum de coordonnateurs supérieur au maximum"
+        return None, None, "le nombre minimum de coordonnateurs par session dépasse le maximum"
     fichiers = [p for p in dossier.iterdir() if p.is_file() and RE_FICHIER.fullmatch(p.name)]
     if len(fichiers) != 1:
-        return None, None, "fichier des communes absent ou en double"
+        return None, None, "le fichier des communes est absent ou en double. Déposez-le à nouveau sur la page"
     fichier = fichiers[0]
     if not 0 < fichier.stat().st_size <= TAILLE_MAX:
-        return None, None, "fichier vide ou trop gros (2 Mo au plus)"
+        return None, None, "le fichier des communes est vide ou dépasse 2 Mo"
     lieux = demande.get("lieux_imposes", [])
     if not isinstance(lieux, list) or len(lieux) > LIEUX_MAX:
-        return None, None, "lieux imposés invalides"
+        return None, None, f"la liste des lieux imposés est illisible ou en compte plus de {LIEUX_MAX}"
     for lieu in lieux:
         if (not isinstance(lieu, dict) or not RE_LIEU.fullmatch(str(lieu.get("code", "")))
                 or lieu.get("type") not in (None, "PC", "TPC")):
-            return None, None, "lieu imposé invalide"
+            return None, None, "un lieu imposé est invalide. Retirez les lieux imposés, puis ajoutez-les à nouveau"
     if not isinstance(demande.get("remarque", ""), str):
-        return None, None, "remarque invalide"
+        return None, None, "la remarque est illisible. Écrivez-la à nouveau"
     return demande, fichier, ""
 
 
@@ -96,7 +103,7 @@ def a_traiter(demandes: Path) -> list[Path]:
     dossiers = [d for d in demandes.iterdir() if d.is_dir() and RE_ID.fullmatch(d.name)
                 and (d / "demande.json").is_file()]
     return sorted((d for d in dossiers if lire_json(d / "etat.json").get("etat") not in FINAUX),
-                  key=lambda d: lire_json(d / "demande.json").get("cree", ""))
+                  key=lambda d: str(lire_json(d / "demande.json").get("cree", "")))
 
 
 def deja_lances(demandes: Path, depuis: datetime) -> int:
@@ -108,7 +115,7 @@ def deja_lances(demandes: Path, depuis: datetime) -> int:
         try:
             if debut and datetime.fromisoformat(debut) >= depuis:
                 total += 1
-        except ValueError:
+        except (TypeError, ValueError):  # nombre, date sans fuseau…
             continue
     return total
 
@@ -124,40 +131,95 @@ def nettoyer(ligne: str) -> str:
     return re.sub(r"(?: → |\.? Résultats : )\S*/campagnes/\S*", "", ligne)
 
 
-def garder_trajets(code_ear: Path, lignes_avant: int) -> None:
-    """Range les trajets IGN calculés cette fois dans ``region/cache_en_ligne.csv``.
+def compter_lignes(chemin: Path) -> int:
+    """Lignes complètes : une dernière ligne coupée est retirée à l'ouverture du cache."""
 
-    L'action garde ce dossier d'une exécution à l'autre (actions/cache) : une nouvelle
-    demande sur la même liste ne redemande rien à l'IGN.
+    return chemin.read_bytes().count(b"\n") if chemin.exists() else 0
+
+
+def repere_trajets(code_ear: Path) -> Path:
+    """Longueur du cache avant le calcul, écrite sur disque : elle survit à un processus tué.
+
+    Hors de ``region/``, que l'action garde d'une exécution à l'autre.
     """
 
+    return code_ear / "campagnes" / "trajets" / "lignes_avant_calcul.txt"
+
+
+def marquer_trajets(code_ear: Path) -> None:
     trajets = code_ear / "campagnes" / "trajets"
-    if not (trajets / "cache_trajets.csv").exists():
+    trajets.mkdir(parents=True, exist_ok=True)
+    repere_trajets(code_ear).write_text(str(compter_lignes(trajets / "cache_trajets.csv")), encoding="utf-8")
+
+
+def garder_trajets(code_ear: Path) -> None:
+    """Range les trajets IGN calculés depuis ``marquer_trajets`` dans ``region/cache_en_ligne.csv``.
+
+    L'action garde ce dossier d'une exécution à l'autre (actions/cache) : une nouvelle
+    demande sur la même liste ne redemande rien à l'IGN. Un en-tête recopié ou une ligne
+    coupée rendrait ce fichier illisible pour tous les calculs suivants : seules les lignes
+    complètes après l'en-tête sont prises, et le fichier est remplacé d'un seul coup.
+    """
+
+    repere = repere_trajets(code_ear)
+    if not repere.exists():  # aucun calcul commencé, ou trajets déjà rangés
         return
-    lignes = (trajets / "cache_trajets.csv").read_text(encoding="utf-8").splitlines(keepends=True)
-    if len(lignes) <= max(lignes_avant, 1):
-        return
-    sortie = trajets / "region" / "cache_en_ligne.csv"
-    sortie.parent.mkdir(exist_ok=True)
-    if not sortie.exists():
-        sortie.write_text(lignes[0], encoding="utf-8")
-    with sortie.open("a", encoding="utf-8") as fichier:
-        fichier.writelines(lignes[lignes_avant:])
+    trajets = code_ear / "campagnes" / "trajets"
+    cache = trajets / "cache_trajets.csv"
+    lignes = lignes_completes(cache)
+    neuves = lignes[max(int(repere.read_text(encoding="utf-8") or 0), 1):]
+    if neuves:
+        sortie = trajets / "region" / "cache_en_ligne.csv"
+        sortie.parent.mkdir(exist_ok=True)
+        temporaire = sortie.with_suffix(".tmp")
+        temporaire.write_bytes(b"".join((lignes_completes(sortie) or lignes[:1]) + neuves))
+        temporaire.replace(sortie)
+    repere.unlink()
 
 
-def compter_lignes(chemin: Path) -> int:
-    return len(chemin.read_text(encoding="utf-8").splitlines()) if chemin.exists() else 0
+def lignes_completes(chemin: Path) -> list[bytes]:
+    if not chemin.exists():
+        return []
+    return [ligne for ligne in chemin.read_bytes().splitlines(keepends=True) if ligne.endswith(b"\n")]
 
 
-def interrompre(demandes: Path) -> list[Path]:
-    """Demandes restées « en cours » alors que l'exécution s'arrête : passées en échec."""
+def demandes_au_declenchement(depot: Path, commit: str) -> set[str]:
+    """Demandes déjà déposées quand cette exécution a été déclenchée (``GITHUB_SHA``).
 
-    arretees = [d for d in a_traiter(demandes) if lire_json(d / "etat.json").get("etat") == "en_cours"]
-    for dossier in arretees:
-        ecrire_etat(dossier, "echec", ["Le calcul a été interrompu avant la fin (durée maximale atteinte ou panne). "
-                                       "Relancez-le : les trajets déjà calculés sont gardés."],
-                    debut=lire_json(dossier / "etat.json").get("debut"))
+    Une demande arrivée depuis a sa propre exécution, qui attend son tour.
+    """
+
+    if not commit:
+        return set()
+    liste = subprocess.run(["git", "ls-tree", "-r", "--name-only", commit, "demandes/"], cwd=depot,
+                           capture_output=True, text=True)
+    return {c.split("/")[1] for c in liste.stdout.splitlines() if c.endswith("/demande.json")}
+
+
+def interrompre(demandes: Path, sans_suite: set[str] = frozenset()) -> list[Path]:
+    """L'exécution s'arrête : passe en échec les demandes que plus rien ne traitera.
+
+    Ce sont celles restées « en cours » et, parmi ``sans_suite``, celles jamais commencées.
+    """
+
+    arretees = []
+    for dossier in a_traiter(demandes):
+        etat = lire_json(dossier / "etat.json")
+        if etat.get("etat") == "en_cours":
+            message = ("Le calcul a été interrompu avant la fin (durée maximale atteinte ou panne). "
+                       "Relancez-le : les trajets déjà calculés sont gardés.")
+        elif dossier.name in sans_suite:
+            message = ("Le calcul n'a pas pu démarrer. Relancez-le ; si cela se répète, "
+                       "prévenez la personne qui vous a donné l'accès.")
+        else:
+            continue
+        ecrire_etat(dossier, "echec", [message], debut=etat.get("debut"))
+        arretees.append(dossier)
     return arretees
+
+
+class PublicationImpossible(RuntimeError):
+    """Le dépôt des calculs n'accepte pas le push : l'état local, lui, est juste."""
 
 
 def git(*args: str, depot: Path) -> None:
@@ -165,12 +227,18 @@ def git(*args: str, depot: Path) -> None:
 
 
 def publier(depot: Path, message: str) -> None:
-    """Commit de ``demandes/`` et push ; reprend si la page a déposé entre-temps."""
+    """Commit de ``demandes/`` et push ; reprend si la page a déposé entre-temps.
+
+    Un commit resté local après un push manqué est poussé aussi.
+    """
 
     git("add", "demandes", depot=depot)
-    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=depot).returncode == 0:
+    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=depot).returncode != 0:
+        git("commit", "-q", "-m", message, depot=depot)
+    en_avance = subprocess.run(["git", "rev-list", "--count", "@{upstream}..HEAD"], cwd=depot, check=True,
+                               capture_output=True, text=True).stdout.strip()
+    if en_avance == "0":
         return
-    git("commit", "-q", "-m", message, depot=depot)
     for essai in range(5):
         try:
             git("pull", "-q", "--rebase", depot=depot)
@@ -178,7 +246,7 @@ def publier(depot: Path, message: str) -> None:
             return
         except subprocess.CalledProcessError:
             time.sleep(5 * (essai + 1))
-    raise RuntimeError("push impossible après 5 essais")
+    raise PublicationImpossible("push impossible après 5 essais")
 
 
 def traiter(dossier: Path, code_ear: Path, lancer, publier_etat) -> None:
@@ -203,13 +271,12 @@ def traiter(dossier: Path, code_ear: Path, lancer, publier_etat) -> None:
     parametres = Parametres(T=regles["T"], Q=regles["Q"], L=regles["L"], f=regles["f"], k=regles["k"],
                             remarque=demande.get("remarque", "")[:1000],
                             lieux_imposes=list(dict.fromkeys(
-                                LieuImpose(l["code"], l.get("type")) for l in demande.get("lieux_imposes", []))))
+                                LieuImpose(str(l["code"]), l.get("type")) for l in demande.get("lieux_imposes", []))))
     with tempfile.TemporaryDirectory(prefix="ear-") as temporaire:
         campagnes = Path(temporaire) / "campagnes"
         copie = Path(temporaire) / fichier.name
         shutil.copy2(fichier, copie)
-        cache = code_ear / "campagnes" / "trajets" / "cache_trajets.csv"
-        lignes_avant = compter_lignes(cache)
+        marquer_trajets(code_ear)
         try:
             code = lancer(copie, demande["annee"], parametres, code_ear, campagnes=campagnes, afficher=afficher)
         except Exception:  # noqa: BLE001 - toute panne doit apparaître sur la page
@@ -217,7 +284,7 @@ def traiter(dossier: Path, code_ear: Path, lancer, publier_etat) -> None:
             messages.append("Erreur technique pendant le calcul.")
             code = 1
         finally:
-            garder_trajets(code_ear, lignes_avant)
+            garder_trajets(code_ear)
         if code != 0:  # pour Timo : la fin du journal du solveur, dans le journal (privé) de l'action
             for log in campagnes.rglob("optimiseur.log"):
                 print("".join(log.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)[-40:]))
@@ -236,12 +303,15 @@ def traiter(dossier: Path, code_ear: Path, lancer, publier_etat) -> None:
 
 def main() -> int:
     depot = Path(os.environ.get("GITHUB_WORKSPACE", ".")).resolve()
-    if "--interrompu" in sys.argv[1:]:
-        git("pull", "-q", "--rebase", depot=depot)
-        if interrompre(depot / "demandes"):
-            publier(depot, "Calcul interrompu")
-        return 0
     code_ear = Path(os.environ["CODE_EAR"]).resolve()
+    if "--interrompu" in sys.argv[1:]:
+        try:
+            garder_trajets(code_ear)
+        except (OSError, ValueError):  # ne doit pas empêcher de prévenir la page
+            traceback.print_exc()
+        interrompre(depot / "demandes", demandes_au_declenchement(depot, os.environ.get("GITHUB_SHA", "")))
+        publier(depot, "Calcul interrompu")  # avant tout pull, qu'un etat.json modifié bloquerait
+        return 0
     limite = int(os.environ.get("LIMITE_JOUR", "6"))
     demandes = depot / "demandes"
     from ear_campagne.campagne import lancer_campagne
@@ -259,7 +329,16 @@ def main() -> int:
             ecrire_etat(dossier, "refuse", [f"Limite atteinte : {limite} calculs par 24 heures. Réessayez demain."])
             publier(depot, f"Demande {dossier.name} refusée (limite)")
             continue
-        traiter(dossier, code_ear, lancer_campagne, lambda message: publier(depot, message))
+        try:
+            traiter(dossier, code_ear, lancer_campagne, lambda message: publier(depot, message))
+        except PublicationImpossible:
+            raise
+        except Exception:  # noqa: BLE001 - une demande inattendue ne doit pas bloquer les suivantes
+            traceback.print_exc()
+            ecrire_etat(dossier, "echec", ["Erreur technique : le calcul n'a pas pu être fait. "
+                                           "Prévenez la personne qui vous a donné l'accès."],
+                        debut=lire_json(dossier / "etat.json").get("debut"))
+            publier(depot, f"Demande {dossier.name} : échec")
         if lire_json(dossier / "etat.json").get("etat") != "termine":
             code = 1  # l'exécution apparaît en échec dans GitHub : Timo reçoit un e-mail
 

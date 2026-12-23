@@ -74,7 +74,8 @@ def test_render_map_command_uses_existing_exports_without_solver(tmp_path: Path,
     assert '"lat": 45.76' in html
     assert '"lon": 4.84' in html
     assert "https://data.geopf.fr/wmts" in html
-    assert "Debug carte" in html
+    assert '"temps_moyen_par_CC": 3.3' in html  # 2 CC a 0 min, 1 CC a 10 min ; absent des anciens exports
+    assert "Debug" not in html
 
 
 def _write_minimal_exports(root: Path) -> None:

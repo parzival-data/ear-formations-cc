@@ -69,11 +69,24 @@
     try {
       clair = await crypto.subtle.decrypt({ name: "AES-GCM", iv: depuisBase64(acces.iv) }, cle, depuisBase64(acces.chiffre));
     } catch {
-      throw new Error("Mot de passe incorrect.");
+      throw new Error("Mot de passe incorrect. Copiez-le en entier, tirets compris.");
     }
     const donnees = JSON.parse(decodeur.decode(clair));
     if (!donnees.jeton || !RE_DEPOT.test(donnees.depot || "")) throw new Error("Accès au calcul en ligne incomplet.");
     return donnees;
+  }
+
+  const PREVENIR = "Prévenez la personne qui vous a donné le mot de passe.";
+
+  /** Ce que la personne peut faire, selon la réponse de GitHub (0 : aucune réponse). */
+  function erreurService(statut) {
+    let message = `Le service de calcul a refusé la demande (code ${statut}). ${PREVENIR}`;
+    if (statut === 0) message = "Connexion impossible. Vérifiez votre accès à Internet, puis réessayez.";
+    else if (statut === 401 || statut === 404) message = `L'accès au calcul a expiré ou a été retiré. ${PREVENIR}`;
+    else if (statut === 403 || statut === 429) message = `Le service de calcul refuse l'accès pour le moment. Réessayez dans une heure ; si cela continue : ${PREVENIR.toLowerCase()}`;
+    else if (statut >= 500) message = `Le service de calcul ne répond pas (code ${statut}). Réessayez dans quelques minutes.`;
+    // Sans réponse claire, la demande a pu être reçue : l'appelant ne doit pas en créer une autre.
+    return Object.assign(new Error(message), { statut, incertaine: statut === 0 || statut >= 500 });
   }
 
   /** Échanges avec le dépôt des calculs par l'API REST de GitHub. */
@@ -85,6 +98,7 @@
       this.attente = 1000; // ms avant le premier nouvel essai
     }
 
+    /** Réponse de GitHub, ou null si le fichier n'existe pas. */
     async appel(chemin, options = {}) {
       const reponse = await this.f(this.base + chemin, {
         ...options,
@@ -94,25 +108,39 @@
           "X-GitHub-Api-Version": "2022-11-28",
           ...(options.headers || {}),
         },
-      });
+      }).catch(() => { throw erreurService(0); });
       if (reponse.status === 404) return null;
-      if (reponse.status === 401) throw new Error("Accès refusé par GitHub : le jeton a expiré ou a été retiré.");
-      if (!reponse.ok) throw Object.assign(new Error(`GitHub a répondu ${reponse.status}.`), { statut: reponse.status });
+      if (!reponse.ok) throw erreurService(reponse.status);
       return reponse;
     }
 
-    /** GitHub répond 409 quand un autre commit (état d'un calcul) arrive au même moment : on réessaie. */
+    /**
+     * Écrit un fichier nouveau. On réessaie si un autre commit arrive au même moment (409) ou si
+     * la réponse se perd. GitHub répond 422 quand le fichier existe déjà : un essai précédent est
+     * alors arrivé, et l'écriture est faite.
+     */
     async ecrire(chemin, octets, message) {
       const options = { method: "PUT", body: JSON.stringify({ message, content: versBase64(octets) }) };
       for (let essai = 0; ; essai += 1) {
         try {
-          await this.appel(chemin, options);
+          // Écrire ne répond 404 que si le dépôt n'est plus accessible : rien n'a été envoyé.
+          if (!(await this.appel(chemin, options))) throw erreurService(404);
           return;
         } catch (e) {
-          if (e.statut !== 409 || essai >= 3) throw e;
+          if (e.statut === 422 && await this.existe(chemin)) return;
+          if (!(e.statut === 409 || e.incertaine) || essai >= 3) throw e;
           await new Promise((ok) => setTimeout(ok, this.attente * (essai + 1)));
         }
       }
+    }
+
+    async existe(chemin) {
+      return (await this.appel(chemin, { cache: "no-store" })) !== null;
+    }
+
+    /** Vrai si la demande est bien arrivée (demande.json est écrit en dernier). */
+    recue(id) {
+      return this.existe(`/${id}/demande.json`);
     }
 
     /** Le fichier d'abord, puis demande.json, qui déclenche le calcul. */

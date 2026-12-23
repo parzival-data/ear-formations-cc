@@ -39,6 +39,7 @@ def compute_shared_routes(
     dry_run: bool = False,
     now=None,
     known: Container[tuple[str, str]] = (),
+    no_path: list[tuple[str, str]] | None = None,
 ) -> dict[str, int]:
     """Calcule seulement les candidats absents ou périmés du cache interannuel.
 
@@ -48,6 +49,7 @@ def compute_shared_routes(
     à geo.api.gouv.fr, aucune orchestration annuelle dans cette étape. Les
     trajets du précalcul régional (``shared_cache.region_dir``) sont réutilisés.
     ``known`` : paires dont l'appelant a déjà le temps, comptées comme en cache.
+    ``no_path`` : voir ``compute_missing_routes``.
     """
     from datetime import UTC, datetime
 
@@ -72,7 +74,7 @@ def compute_shared_routes(
         if dry_run or not missing:
             return report
         computed, failed = compute_missing_routes(missing[:settings.runtime.max_couples], by_id,
-                                                  cache, settings, client=client)
+                                                  cache, settings, client=client, no_path=no_path)
         report["computed"], report["failed"] = computed, failed
         return report
 
@@ -92,11 +94,14 @@ def compute_missing_routes(
     *,
     client: RouteClient | None = None,
     progress=None,
+    no_path: list[tuple[str, str]] | None = None,
 ) -> tuple[int, int]:
     """Calcule les paires données avec l'IGN et les écrit dans ``cache`` (ouvert).
 
     Renvoie (calculés, échoués). ``progress(calculés, échoués)`` est appelé
-    après chaque trajet, si fourni.
+    après chaque trajet, si fourni. ``no_path``, si fournie, reçoit les paires
+    pour lesquelles l'IGN répond qu'aucun itinéraire n'existe ; elles ne
+    comptent alors pas comme échouées.
     """
     from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
     from datetime import UTC, datetime
@@ -113,6 +118,9 @@ def compute_missing_routes(
         demande = (pair.origin_insee, pair.destination_insee)
         if (result.origin_insee, result.destination_insee) != demande:
             raise ValueError("La reponse de trajet ne correspond pas a la paire demandee")
+        if no_path is not None and result.route_status == "no_path":
+            no_path.append(demande)
+            return None
         return cache.save(result, now=datetime.now(UTC))
 
     try:
@@ -125,7 +133,9 @@ def compute_missing_routes(
             while pending:
                 done, pending = wait(pending, return_when=FIRST_COMPLETED)
                 for future in done:
-                    counts[bool(future.result())] += 1
+                    calcule = future.result()
+                    if calcule is not None:
+                        counts[calcule] += 1
                     if progress:
                         progress(counts[True], counts[False])
                     pair = next(selected, None)

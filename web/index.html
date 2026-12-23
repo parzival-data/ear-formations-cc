@@ -19,15 +19,15 @@
   :root {
     color-scheme: light dark;
     --fond: #f5f5f7; --carte: #ffffff; --texte: #1d1d1f; --doux: #6e6e73; --bord: #d2d2d7; --gris: #f5f5f7; --champ: #ffffff;
-    --accent: #0f417a; --accent-survol: #0d3970; --bouton: #0f417a; --bouton-survol: #0d3970; --lien: #0f62c2; --jaune: #ffc400; --verre: rgba(255, 255, 255, .78);
-    --ok: #1a7f37; --alerte: #9a6700; --erreur: #c9302c;
+    --accent: #0f417a; --accent-survol: #0d3970; --bouton: #0f417a; --bouton-survol: #0d3970; --lien: #0f62c2; --jaune: #ffc400; --verre: rgba(255, 255, 255, .78); --bord-champ: #86868b;
+    --ok: #1a7f37; --alerte: #8a5c00; --erreur: #c9302c;
     --fond-erreur: #fdeeed; --fond-alerte: #fff6dd; --fond-ok: #eaf6ed;
     --ombre: 0 2px 12px rgba(0, 0, 0, .06); --rayon: 18px; --rayon-petit: 12px;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --fond: #000000; --carte: #1c1c1e; --texte: #f5f5f7; --doux: #a1a1a6; --bord: #38383a; --gris: #2c2c2e; --champ: #2c2c2e;
-      --accent: #6aa3e8; --accent-survol: #8ab8ee; --bouton: #2f6db5; --bouton-survol: #2a63a5; --lien: #6aa3e8; --verre: rgba(28, 28, 30, .72);
+      --accent: #6aa3e8; --accent-survol: #8ab8ee; --bouton: #2f6db5; --bouton-survol: #2a63a5; --lien: #6aa3e8; --verre: rgba(28, 28, 30, .72); --bord-champ: #7c7c80;
       --ok: #5cd178; --alerte: #f5c451; --erreur: #ff6b63;
       --fond-erreur: #3a1d1b; --fond-alerte: #3a2f12; --fond-ok: #15301e; --ombre: none;
     }
@@ -37,7 +37,7 @@
   body { margin: 0; background: var(--fond); color: var(--texte); font: 17px/1.47 "Inter", -apple-system, "Segoe UI", Roboto, Arial, sans-serif; letter-spacing: -.011em; -webkit-font-smoothing: antialiased; }
   a { color: var(--lien); text-decoration: none; }
   a:hover { text-decoration: underline; }
-  :focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; border-radius: 8px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 8px; }
 
   /* En-tête translucide et collant, comme une barre de navigation. */
   .bandeau { position: sticky; top: 0; z-index: 1000; background: var(--verre); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px); border-bottom: 1px solid color-mix(in srgb, var(--bord) 60%, transparent); }
@@ -61,9 +61,10 @@
   h3 { font-size: 1.2rem; letter-spacing: -.02em; margin: 32px 0 12px; }
   .aide { color: var(--doux); font-size: .94rem; margin: 6px 0 16px; }
   .ligne { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  .ligne > label { min-width: 0; max-width: 100%; }
   label { display: flex; flex-direction: column; gap: 6px; font-size: .88rem; font-weight: 500; color: var(--doux); }
   input, select, textarea, button { font: inherit; letter-spacing: inherit; }
-  input[type=number], select, input[type=text], input[type=password], textarea { min-height: 44px; padding: 10px 14px; border: 1px solid var(--bord); border-radius: var(--rayon-petit); background: var(--champ); color: var(--texte); font-size: 1rem; transition: border-color .15s, box-shadow .15s; }
+  input[type=number], select, input[type=text], input[type=password], textarea { max-width: 100%; min-height: 44px; padding: 10px 14px; border: 1px solid var(--bord-champ); border-radius: var(--rayon-petit); background: var(--champ); color: var(--texte); font-size: 1rem; transition: border-color .15s, box-shadow .15s; }
   input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
   input[type=number] { width: 7em; }
   textarea { width: 100%; min-height: 5em; }
@@ -74,7 +75,7 @@
   button:active { transform: scale(.98); }
   button.second { background: color-mix(in srgb, var(--accent) 10%, transparent); color: var(--accent); }
   button.second:hover { background: color-mix(in srgb, var(--accent) 16%, transparent); }
-  button:disabled { opacity: .4; cursor: default; transform: none; }
+  button:disabled, button[aria-disabled=true] { opacity: .4; cursor: default; transform: none; }
 
   .depot { margin-top: 8px; border: 2px dashed var(--bord); border-radius: var(--rayon); padding: 44px 16px; text-align: center; cursor: pointer; background: var(--gris); transition: border-color .2s, background .2s; }
   .depot:hover, .depot.survol { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--carte)); }
@@ -98,15 +99,31 @@
   .messages .alerte { background: var(--fond-alerte); color: var(--alerte); }
   .messages .ok { background: var(--fond-ok); color: var(--ok); }
 
+  p.erreur, .erreur-champ { background: var(--fond-erreur); color: var(--erreur); padding: 10px 14px; border-radius: var(--rayon-petit); font-size: .94rem; margin: 12px 0; }
+  .erreur-champ { margin: 0; padding: 6px 10px; font-size: .85rem; }
+  .messages details { margin: 0; padding: 0; border: 0; }
+  .messages summary { color: inherit; }
+  .messages summary + ul { margin: 6px 0 0; padding-left: 1.2em; }
+  .messages summary + ul li { padding: 2px 0; margin: 0; }
+  .recap { font-weight: 600; margin: 12px 0; }
+
+  /* Ligne d'état : résultat de la dernière action, visible en bas de l'écran tant que l'étape 2 l'est. */
+  .ligne-etat { position: sticky; bottom: 0; z-index: 900; display: flex; gap: 12px; align-items: center; justify-content: space-between; margin: 20px -16px -12px; padding: 8px 16px; border-radius: var(--rayon-petit); background: var(--carte); border: 1px solid var(--bord); box-shadow: 0 -4px 16px rgba(0, 0, 0, .08); font-size: .94rem; font-weight: 500; }
+  .ligne-etat.discrete { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); }
+  .ligne-etat button { flex: none; }
+
   .tableau { overflow-x: auto; max-height: 440px; border-radius: var(--rayon-petit); border: 1px solid var(--bord); }
   table { border-collapse: collapse; width: 100%; font-size: .9rem; }
   th, td { padding: 10px 14px; border-bottom: 1px solid var(--bord); text-align: left; vertical-align: middle; }
   tbody tr:last-child td { border-bottom: 0; }
   th { position: sticky; top: 0; background: var(--verre); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); color: var(--doux); font-weight: 600; font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; z-index: 1; }
+  .tableau[inert] { opacity: .45; }
+  tbody th { position: static; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; color: var(--texte); font-weight: 400; font-size: inherit; text-transform: none; letter-spacing: inherit; }
   td.n { text-align: right; font-variant-numeric: tabular-nums; }
   td button { min-height: 32px; padding: 4px 14px; font-size: .85rem; background: transparent; color: var(--erreur); }
   td button:hover { background: var(--fond-erreur); }
-  #carte { height: min(680px, 75vh); border-radius: var(--rayon); margin-top: 20px; overflow: hidden; }
+  #carte path:focus { outline: none; }
+  #carte { isolation: isolate; height: min(680px, 75vh); border-radius: var(--rayon); margin-top: 20px; overflow: hidden; }
   .leaflet-control-layers section { background: none; border-radius: 0; padding: 0; margin: 0; box-shadow: none; }
   .leaflet-control-layers label { display: block; color: #1d1d1f; font-size: .82rem; font-weight: 500; }
   .legende { display: inline-block; width: 18px; margin: 0 6px 0 2px; vertical-align: middle; }
@@ -167,6 +184,10 @@
     nav.etapes-nav li { flex: 1; text-align: center; padding: 5px 6px; }
     .bilan b { font-size: 1.5rem; }
     .gros button { width: 100%; }
+    th, td { padding: 10px; }
+    .tableau th:first-child { position: sticky; left: 0; max-width: 40vw; background: var(--carte); z-index: 1; }
+    .tableau thead th:first-child { z-index: 2; }
+    .ligne-etat { font-size: .85rem; margin: 16px -10px -12px; padding: 6px 10px; }
   }
 </style>
 </head>
@@ -194,8 +215,8 @@
     <div class="ligne">
       <label>Année de l'EAR <select id="annee"></select></label>
     </div>
-    <p class="aide">« Essai » sert à tester la page : rien n'est gardé dans l'historique des campagnes.</p>
-    <p class="aide">Un tableur (.ods, .xlsx ou .csv) avec trois colonnes obligatoires : <b>Code commune</b>, <b>Catégorie</b> (PC ou TPC) et <b>Territoire EAR</b>. La colonne <b>Population</b> est facultative.</p>
+    <p class="aide">Choisissez « Essai » pour tester. Si vous lancez le calcul définitif, la liste, la remarque et le résultat sont conservés dans un espace privé, même pour un essai : toute personne qui a le mot de passe peut y accéder.</p>
+    <p class="aide">Un tableur (.ods, .xlsx ou .csv) avec trois colonnes obligatoires : <b>Code commune</b>, <b>Catégorie</b> (PC, petite commune, ou TPC, très petite commune) et <b>Territoire EAR</b>. La colonne <b>Population</b> est facultative.</p>
     <div class="depot" id="depot" tabindex="0" role="button" aria-label="Choisir le fichier des communes">
       <svg class="icone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5"/><path d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
       <strong>Choisir un fichier</strong> ou le glisser ici
@@ -208,17 +229,19 @@
 
   <section id="etape-sessions" hidden>
     <h2><span class="num">2</span>Répartition proposée</h2>
-    <p class="aide">La page a choisi les lieux de formation et rattaché chaque commune au plus proche possible. C'est une répartition rapide : le calcul définitif l'améliorera.</p>
-    <p class="invisible" id="annonce" role="status"></p>
+    <p class="aide">Première répartition rapide, qui limite les trajets. Le calcul définitif cherche plus longtemps.</p>
     <div id="bilan"></div>
     <div class="gros">
       <button id="telecharger-repartition">Télécharger le tableau Excel</button>
       <button class="second" id="telecharger-carte">Télécharger la carte (image)</button>
     </div>
-    <p class="aide">Chaque trait fin relie une commune à son lieu de formation, à vol d'oiseau. Les traits marron épais situent les grands massifs, de façon schématique. Si un lien en franchit un, zoomez pour voir si une route y passe. Le temps de trajet, au survol, suit la route.</p>
-    <div id="carte" role="region" aria-label="Carte des communes et de leur lieu de formation (le tableau ci-dessous donne les mêmes informations)"></div>
-    <h3>Lieux de formation</h3>
-    <div class="tableau" id="sessions"></div>
+    <div id="carte" role="region" aria-label="Carte des communes et de leur lieu de formation. Le détail par commune est dans le tableau Excel."></div>
+    <p class="aide">Gros point : lieu de formation. Chaque trait relie une commune à son lieu, à vol d'oiseau ; il est plus épais si le trajet approche du maximum, en tirets si le temps est estimé. Les traits marron situent les grands massifs, de façon schématique. Si un lien en franchit un, zoomez pour voir si une route y passe. Le temps de trajet, au survol, suit la route.</p>
+    <h3 id="titre-sessions">Lieux de formation</h3>
+    <div class="ligne">
+      <label>Trier par <select id="tri"><option value="nom">Lieu, de A à Z</option><option value="trajet">Trajet le plus long d'abord</option><option value="charge">Sessions les moins remplies d'abord</option></select></label>
+    </div>
+    <div class="tableau" id="sessions" role="region" aria-labelledby="titre-sessions" tabindex="0" style="margin-top:12px"></div>
     <details id="imposer">
       <summary>Imposer un lieu de formation (facultatif)</summary>
       <p class="aide">Une session aura lieu dans cette commune, sur la proposition ci-dessus comme dans le calcul définitif. La commune doit être dans votre fichier. Un lieu de moins de 500 habitants n'accueille qu'une session TPC.</p>
@@ -230,7 +253,7 @@
       <ul class="messages" id="lieux-imposes" aria-label="Lieux imposés"></ul>
     </details>
     <details>
-      <summary>Modifier les lieux de formation (facultatif)</summary>
+      <summary>Ajouter ou retirer une session (facultatif)</summary>
       <p class="aide">Retirez une session avec le bouton « Retirer » du tableau, ou ajoutez-en une ci-dessous : les communes sont aussitôt réparties à nouveau.</p>
       <div class="ligne">
         <label>Ajouter une session à <input type="text" id="nouveau-pivot" list="liste-communes" placeholder="nom ou code de commune" size="28"></label>
@@ -245,12 +268,17 @@
       <p class="aide">Valeurs habituelles déjà remplies. Une modification relance la proposition.</p>
       <div class="params" id="params"></div>
     </details>
+    <div class="ligne-etat discrete" id="ligne-etat">
+      <span id="annonce" role="status"></span>
+      <button class="second" id="annuler" hidden>Annuler</button>
+    </div>
   </section>
 
   <section id="etape-calcul" hidden>
     <h2><span class="num">3</span>Lancer le calcul définitif</h2>
-    <p class="aide">Le fichier des communes, les règles et les lieux imposés partent au calcul. Le résultat arrive plus bas sur cette page, en 20 minutes environ si les trajets sont déjà connus, jusqu'à 2 heures pour une liste nouvelle.</p>
-    <ul class="messages" id="lieux-modifies" hidden><li class="alerte">Vous avez modifié les lieux de formation : le calcul définitif choisit lui-même les lieux et ne reprend pas ces changements. Pour qu'il garde un lieu, imposez-le à l'étape 2.</li></ul>
+    <p class="aide">La liste, les règles, les lieux imposés et la remarque sont envoyés. Comptez environ 20 minutes, jusqu'à 2 heures si beaucoup de trajets sont inconnus. Vous pouvez fermer la page et revenir avec le même navigateur. Six calculs au plus par 24 heures.</p>
+    <p class="recap" id="recap"></p>
+    <div id="avertissements" aria-live="polite"></div>
     <div class="en-ligne" id="calcul-en-ligne" hidden>
       <label for="remarque">Remarque (facultatif)</label>
       <textarea id="remarque"></textarea>
@@ -264,12 +292,14 @@
     <ul class="messages" id="calcul-indisponible"><li class="alerte">Le calcul en ligne est indisponible pour le moment : rechargez la page ou réessayez plus tard.</li></ul>
   </section>
   <section id="etape-resultats" hidden>
-    <h2>Calculs en ligne</h2>
+    <h2 id="titre-suivi" tabindex="-1">Calculs en ligne</h2>
     <p class="aide">Vos demandes envoyées depuis ce navigateur. La liste se met à jour toute seule toutes les 30 secondes ; vous pouvez fermer la page et revenir.</p>
     <div class="ligne" id="deverrouiller" hidden>
       <label>Mot de passe <input type="password" id="mot-de-passe-suivi" autocomplete="current-password" spellcheck="false" size="26"></label>
       <button class="second" id="afficher-en-ligne">Afficher l'état</button>
     </div>
+    <p id="erreur-suivi" role="alert"></p>
+    <p class="invisible" id="annonce-suivi" role="status"></p>
     <div id="liste-en-ligne"></div>
   </section>
 </main>
@@ -281,8 +311,8 @@
 </footer>
 <script src="vendor/xlsx.full.min.js?v=0.20.3"></script>
 <script src="vendor/leaflet/leaflet.js"></script>
-<script src="moteur.js?v=20261222d"></script>
-<script src="calcul-en-ligne.js?v=20261222b"></script>
-<script src="app.js?v=20261222e"></script>
+<script src="moteur.js?v=7ce298c1c4"></script>
+<script src="calcul-en-ligne.js?v=60b8db9090"></script>
+<script src="app.js?v=faa1b124b4"></script>
 </body>
 </html>

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import time
 from dataclasses import dataclass
 from math import ceil
 from pathlib import Path
@@ -11,7 +12,7 @@ from typing import Any
 
 import yaml
 
-from cc_formation_optimizer.config import OptimizerConfig, config_from_dict
+from cc_formation_optimizer.config import OptimizerConfig, config_from_dict, relaxed_T_values
 from cc_formation_optimizer.domain import Compatibility, Commune, TravelTime
 from cc_formation_optimizer.model_builder import ModelBundle, build_model
 from cc_formation_optimizer.parameters import build_derived_parameters
@@ -24,6 +25,15 @@ PC_TO_TPC_CONSTRAINT_MESSAGE = (
     "La contrainte stricte PC -> session TPC est conservee a tous les niveaux "
     "et n'est jamais relachee automatiquement."
 )
+
+COST_ONLY_LEVELS = frozenset({2, 3, 8})
+"""Niveaux A-2, A-3 et A-8 : ils ne changent que des couts de l'objectif.
+
+Un probleme prouve impossible le reste donc avec eux : ils sont sautes.
+"""
+
+NOT_RUN = "NOT_RUN"
+"""Statut d'une tentative non lancee, le budget de temps total etant epuise."""
 
 
 @dataclass(frozen=True)
@@ -63,7 +73,8 @@ class RelaxationAttempt:
     parameter_changes : tuple[ParameterChange, ...]
         Modifications appliquees pour cette tentative.
     solver_status : str
-        Statut CP-SAT obtenu.
+        Statut CP-SAT obtenu, ou ``NOT_RUN`` si le budget de temps total
+        etait epuise avant cette tentative.
     validation_status : str
         Statut de validation post-solution.
     objective_total : int | None
@@ -143,6 +154,12 @@ def run_relaxation_workflow(
     puis relance resolution, extraction et validation. La premiere solution
     validee est retenue.
 
+    On ne passe au niveau suivant que si le solveur a prouve l'impossibilite
+    (``INFEASIBLE``). Temps ecoule (``UNKNOWN``) ou erreur : arret, car rien ne
+    prouve que les regles doivent etre assouplies. Les niveaux qui ne changent
+    que des couts (``COST_ONLY_LEVELS``) sont sautes. La duree totale est
+    bornee par ``relaxation.total_time_limit_seconds``, si present.
+
     Parameters
     ----------
     initial_config : OptimizerConfig
@@ -161,8 +178,18 @@ def run_relaxation_workflow(
         echeant.
     """
 
+    total_limit = initial_config.relaxation.get("total_time_limit_seconds")
+    deadline = None if total_limit is None else time.monotonic() + float(total_limit)
+    candidates = [c for c in _candidate_configurations(initial_config) if c["level"] not in COST_ONLY_LEVELS]
+
     attempts: list[RelaxationAttempt] = []
-    for attempt_id, candidate in enumerate(_candidate_configurations(initial_config)):
+    for attempt_id, candidate in enumerate(candidates):
+        if deadline is not None:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                attempts.append(_not_run_attempt(attempt_id, candidate))
+                break
+            candidate["config"] = _limit_solver_time(candidate["config"], remaining)
         attempt, bundle, solver_result, solution, validation_report = _run_single_attempt(
             attempt_id,
             candidate["level"],
@@ -185,6 +212,8 @@ def run_relaxation_workflow(
                 final_validation_report=validation_report,
                 pc_to_tpc_constraint_note=PC_TO_TPC_CONSTRAINT_MESSAGE,
             )
+        if attempt.solver_status != "INFEASIBLE":
+            break
 
     return RelaxationResult(
         attempts=tuple(attempts),
@@ -302,8 +331,8 @@ def _level_tpc_eligibility(config: OptimizerConfig) -> list[dict[str, Any]]:
 
 def _level_increase_T(config: OptimizerConfig) -> list[dict[str, Any]]:
     candidates = []
-    for factor in config.relaxation.get("T_increase_factors", []):
-        new_T = int(ceil(config.parameters.T * float(factor)))
+    factors = config.relaxation.get("T_increase_factors", [])
+    for factor, new_T in zip(factors, relaxed_T_values(config.parameters.T, config.relaxation)):
         if new_T != config.parameters.T:
             candidates.append(
                 _candidate(
@@ -436,6 +465,35 @@ def _set_path(raw: dict[str, Any], dotted_path: str, value: Any) -> None:
     current[parts[-1]] = value
 
 
+def _limit_solver_time(config: OptimizerConfig, remaining: float) -> OptimizerConfig:
+    """Ramene la duree de resolution au temps restant, si elle le depasse."""
+
+    limit = config.solver.get("time_limit_seconds")
+    if limit is not None and float(limit) <= remaining:
+        return config
+    raw = copy.deepcopy(config.raw)
+    raw["solver"] = {**(raw.get("solver") or {}), "time_limit_seconds": round(remaining, 3)}
+    return config_from_dict(raw)
+
+
+def _not_run_attempt(attempt_id: int, candidate: dict[str, Any]) -> RelaxationAttempt:
+    return RelaxationAttempt(
+        attempt_id=attempt_id,
+        level=candidate["level"],
+        level_name=candidate["level_name"],
+        parameter_changes=candidate["changes"],
+        solver_status=NOT_RUN,
+        validation_status="NOT_RUN",
+        objective_total=None,
+        obj_trajet=None,
+        obj_eligibilite=None,
+        obj_mixite=None,
+        solve_time_seconds=0.0,
+        is_solution_accepted=False,
+        error_message="Budget de temps total epuise avant cette tentative.",
+    )
+
+
 def _run_single_attempt(
     attempt_id: int,
     level: int,
@@ -550,6 +608,10 @@ def _build_markdown_report(result: RelaxationResult, initial_config_path: str | 
             "Les tentatives sont executees dans l'ordre hierarchique configure. A chaque tentative, une copie "
             "independante de la configuration initiale est modifiee, puis toute la chaine parametres -> modele "
             "-> solveur -> extraction -> validation est relancee.",
+            "",
+            "On ne passe a la tentative suivante que si le solveur a prouve l'impossibilite (INFEASIBLE). "
+            "UNKNOWN ou NOT_RUN signifie que le temps a manque, pas que les regles sont impossibles. "
+            "Les niveaux A-2, A-3 et A-8, qui ne changent que des couts, sont sautes.",
             "",
             "La premiere tentative validee est retenue. Si aucune tentative ne passe la validation, seul le journal "
             "d'echec est exploitable pour diagnostiquer le blocage.",
