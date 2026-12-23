@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -165,10 +166,46 @@ def trajets_de_la_page(racine: Path, codes: set[str], T: int) -> dict[tuple[str,
     return trajets
 
 
+SANS_ITINERAIRE_MAX = 20
+"""Au-delà, l'absence d'itinéraire vient sans doute d'une commune mal placée ou de l'IGN : on s'arrête."""
+
+
+def controler_sans_itineraire(
+    sans_itineraire: list[tuple[str, str]], communes: list[CommuneEnrichie]
+) -> list[Anomalie]:
+    """Une alerte par trajet écarté, ou une seule erreur s'il y en a trop."""
+
+    noms = {c.code_commune: f"{c.nom_commune} ({c.code_commune})" for c in communes}
+    if len(sans_itineraire) > SANS_ITINERAIRE_MAX:
+        frequentes = Counter(code for paire in sans_itineraire for code in paire).most_common(3)
+        return [Anomalie(f"{len(sans_itineraire)} trajets sans itinéraire à l'IGN ({SANS_ITINERAIRE_MAX} acceptés au plus) : "
+                         "vérifier la position de " + ", ".join(noms[code] for code, _ in frequentes))]
+    return [Anomalie(f"Aucun itinéraire trouvé entre {noms[o]} et {noms[d]} : ce trajet est écarté.", bloquante=False)
+            for o, d in sorted(sans_itineraire)]
+
+
+def plafond_trajets(T: int, assouplissement: dict) -> int:
+    """Plus long trajet que l'optimiseur pourra accepter, assouplissement A-4 compris."""
+
+    from cc_formation_optimizer.config import relaxed_T_values
+
+    return max([T, *(relaxed_T_values(T, assouplissement) if assouplissement.get("enabled", True) else [])])
+
+
 def trajets_depuis_cache(
-    communes: list[CommuneEnrichie], racine: Path, T: int, *, hors_ligne: bool
+    communes: list[CommuneEnrichie], racine: Path, T: int, *, hors_ligne: bool, plafond: int | None = None
 ) -> tuple[list[tuple[str, str, int]], dict[str, int], list[Anomalie]]:
-    """Paires orientees a T minutes au plus, diagonales a 0 comprises.
+    """Paires orientees a ``plafond`` minutes au plus (``T`` par defaut), diagonales a 0 comprises.
+
+    Le plafond ne change pas les trajets demandes a l'IGN : les candidats sont
+    les communes les plus proches, quel que soit ``T``. Il depasse ``T`` pour que
+    l'assouplissement du trajet maximal (A-4) ait des trajets a ajouter ;
+    l'optimiseur filtre lui-meme par ``T``. Si ``T`` ne depasse pas
+    ``PAGE_MINUTES_MAX`` mais que le plafond le depasse, les trajets de la page
+    s'arretent a ``PAGE_MINUTES_MAX`` : au-dela, leur duree n'est pas connue.
+
+    Une paire sans itineraire selon l'IGN est ecartee avec une alerte (anomalie
+    non bloquante) ; toute autre panne arrete le calcul.
 
     Sources, dans l'ordre : cache commun (``campagnes/trajets/cache_trajets.csv``)
     et precalcul regional, puis donnees de la page. Le cache commun est complete par
@@ -200,12 +237,14 @@ def trajets_depuis_cache(
     ]
     codes = {c.code_commune for c in communes}
     page = trajets_de_la_page(racine, codes, T)
-    rapport = compute_shared_routes(villes, settings, dry_run=hors_ligne, known=page.keys())
+    sans_itineraire: list[tuple[str, str]] = []
+    rapport = compute_shared_routes(villes, settings, dry_run=hors_ligne, known=page.keys(), no_path=sans_itineraire)
     for _ in range(2):  # les succès sont gardés : seuls les échecs passagers de l'IGN sont repris
         if not rapport.get("failed"):
             break
         calcules = rapport["computed"]
-        rapport = compute_shared_routes(villes, settings, known=page.keys())
+        rapport = compute_shared_routes(villes, settings, known=page.keys() | set(sans_itineraire),
+                                        no_path=sans_itineraire)
         rapport["computed"] += calcules
     if hors_ligne and rapport["missing_or_expired"]:
         return [], rapport, [
@@ -216,7 +255,11 @@ def trajets_depuis_cache(
         ]
     if rapport.get("failed"):
         return [], rapport, [Anomalie(f"{rapport['failed']} trajet(s) IGN en échec : relancer plus tard")]
+    alertes = controler_sans_itineraire(sans_itineraire, communes)
+    if any(a.bloquante for a in alertes):
+        return [], rapport, alertes
 
+    plafond = T if plafond is None else plafond
     maintenant = datetime.now(UTC)
     paires: list[tuple[str, str, int]] = [(c, c, 0) for c in sorted(codes)]
     cache = settings.shared_cache
@@ -230,11 +273,11 @@ def trajets_depuis_cache(
                 continue
             lues.add((origine, destination))
             minutes = math.ceil(trajet.minutes)
-            if minutes <= T:
+            if minutes <= plafond:
                 paires.append((origine, destination, minutes))
-    paires.extend((o, d, m) for (o, d), m in page.items() if (o, d) not in lues and m <= T)
+    paires.extend((o, d, m) for (o, d), m in page.items() if (o, d) not in lues and m <= min(plafond, PAGE_MINUTES_MAX))
     paires.sort()
-    return paires, rapport, []
+    return paires, rapport, alertes
 
 
 def _ecrire_csv(chemin: Path, colonnes: list[str], lignes: list[list[object]]) -> None:
@@ -291,6 +334,9 @@ def ecrire_config(
         config["parameters"]["lieux_imposes"] = [{"code": l.code, "type": l.type} for l in parametres.lieux_imposes]
     if temps_limite is not None:
         config["solver"]["time_limit_seconds"] = temps_limite
+        budget = config["relaxation"].get("total_time_limit_seconds")
+        if budget is not None:  # une durée demandée plus longue que le budget total l'emporte
+            config["relaxation"]["total_time_limit_seconds"] = max(budget, temps_limite)
     config["exports"]["output_dir"] = str((calcul / "optimiseur").resolve())
     chemin = calcul / "config_utilisee.yaml"
     chemin.write_text(yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8")
@@ -298,14 +344,16 @@ def ecrire_config(
 
 
 def ecrire_parametres(chemin: Path, annee: int | str, parametres: Parametres, fichier: str) -> None:
+    import yaml
+
     lignes = [f"# {LIBELLES['annee']}", f"annee: {annee}", f"fichier: {fichier}"]
     for cle in ("T", "Q", "L", "f", "k", "B"):
         lignes.append(f"# {LIBELLES[cle]}")
         lignes.append(f"{cle}: {getattr(parametres, cle)}")
     lieux = ", ".join(f'"{lieu}"' for lieu in parametres.lieux_imposes)
     lignes += [f"# {LIBELLES['lieux_imposes']}", f"lieux_imposes: [{lieux}]"]
-    remarque = parametres.remarque.replace('"', "'")
-    lignes += [f"# {LIBELLES['remarque']}", f'remarque: "{remarque}"']
+    remarque = yaml.safe_dump({"remarque": parametres.remarque}, allow_unicode=True, width=math.inf).rstrip("\n")
+    lignes += [f"# {LIBELLES['remarque']}", remarque]
     chemin.write_text("\n".join(lignes) + "\n", encoding="utf-8")
 
 
@@ -344,6 +392,31 @@ def lire_assouplissements(calcul: Path) -> tuple[bool | None, list[str]]:
     if retenue["parameter_changes"] and not regles:
         regles = ["coûts internes (mixité ou taille des lieux) ajustés ; vos cinq règles sont respectées"]
     return True, regles
+
+
+IMPOSSIBLE = "Aucune répartition ne respecte les règles, même légèrement assouplies."
+TEMPS_INSUFFISANT = ("Le temps de calcul n'a pas suffi pour trouver une répartition. "
+                     "Cela ne prouve pas que les règles sont impossibles.")
+TEMPS_INSUFFISANT_ASSOUPLI = ("Aucune répartition ne respecte les règles demandées, et le temps de calcul n'a pas suffi "
+                              "pour en trouver une avec des règles légèrement assouplies.")
+ARRET_ANORMAL = "Le calcul s'est arrêté avant de produire tous les résultats (voir calcul/optimiseur.log)."
+
+
+def motif_sans_solution(calcul: Path) -> str:
+    """Pourquoi aucune solution : impossibilité prouvée, temps insuffisant ou erreur.
+
+    L'optimiseur ne continue qu'après une impossibilité prouvée : le statut de la
+    dernière tentative dit donc pourquoi il s'est arrêté.
+    """
+
+    chemin = calcul / "optimiseur" / "reports" / "journal_assouplissements.json"
+    tentatives = json.loads(chemin.read_text(encoding="utf-8"))
+    statut = tentatives[-1]["solver_status"]
+    if statut == "INFEASIBLE":
+        return IMPOSSIBLE
+    if statut in ("UNKNOWN", "NOT_RUN"):
+        return TEMPS_INSUFFISANT if len(tentatives) == 1 else TEMPS_INSUFFISANT_ASSOUPLI
+    return ARRET_ANORMAL
 
 
 def ranger_resultats(
@@ -442,9 +515,10 @@ def lancer_campagne(
     afficher(f"1/3 Fichier accepté : {len(bilan.communes)} communes ({pc} PC, {len(bilan.communes) - pc} TPC)")
     journal.append(f"- Communes : {len(bilan.communes)} ({pc} PC, {len(bilan.communes) - pc} TPC)")
 
+    reference = lire_config_reference(racine)
+    regles = reference["parameters"]
     lieux = parametres.lieux_imposes
     if lieux:
-        regles = lire_config_reference(racine)["parameters"]
         anomalies = controler_lieux(lieux, bilan.communes, regles, parametres.f, parametres.k)
         if anomalies:
             return arreter("Lieux imposés impossibles.", anomalies)
@@ -453,12 +527,20 @@ def lancer_campagne(
         afficher(f"Lieux imposés : {texte}")
         journal.append(f"- Lieux imposés : {texte}")
 
-    paires, rapport, anomalies = trajets_depuis_cache(bilan.communes, racine, parametres.T, hors_ligne=hors_ligne)
-    if anomalies:
+    plafond = plafond_trajets(parametres.T, reference.get("relaxation", {}))
+    paires, rapport, anomalies = trajets_depuis_cache(
+        bilan.communes, racine, parametres.T, hors_ligne=hors_ligne, plafond=plafond)
+    if any(a.bloquante for a in anomalies):
         return arreter("Temps de trajet incomplets.", anomalies)
-    afficher(f"2/3 Trajets : {len(paires)} paires à {parametres.T} min au plus "
-             f"({rapport['cached']} candidats en cache, {rapport.get('computed', 0)} calculés)")
-    journal.append(f"- Trajets : {len(paires)} paires utilisées, {rapport.get('computed', 0)} calculés à l'IGN")
+    for alerte in anomalies:
+        afficher(f"  alerte : {alerte}")
+        journal.append(f"- Alerte : {alerte}")
+    calcules = rapport.get("computed", 0)
+    s = "s" if calcules > 1 else ""
+    afficher(f"2/3 Temps de trajet prêts ({calcules} nouveau{'x' if s else ''} trajet{s} demandé{s} à l'IGN)")
+    utiles = sum(minutes <= parametres.T for *_, minutes in paires)
+    journal.append(f"- Trajets : {utiles} paires à {parametres.T} min au plus ({len(paires)} jusqu'à {plafond} min, "
+                   f"en cas d'assouplissement), {calcules} calculés à l'IGN")
     if lieux:
         anomalies = controler_portee(lieux, bilan.communes, paires, regles, parametres.T, parametres.L)
         if anomalies:
@@ -472,19 +554,23 @@ def lancer_campagne(
         ecrire_journal(dossier, journal)
         return 0
 
-    afficher("3/3 Optimisation CP-SAT en cours (journal : calcul/optimiseur.log)…")
+    minutes = max(1, round((temps_limite or reference["solver"]["time_limit_seconds"]) / 60))
+    afficher(f"3/3 Recherche de la meilleure répartition (environ {minutes} minute{'s' if minutes > 1 else ''})…")
     code_retour = optimiser(racine, config, calcul)
     duree = round((time.monotonic() - debut) / 60, 1)
     journal.append(f"- Durée : {duree} min")
     trouvee, assouplies = lire_assouplissements(calcul)
     absents = ranger_resultats(calcul, dossier / "resultats", annee, lieux, assouplies)
     if trouvee is False:
-        return arreter("Aucune répartition ne respecte les règles, même légèrement assouplies.",
+        motif = motif_sans_solution(calcul)
+        if motif == ARRET_ANORMAL:
+            return arreter(motif, [])
+        return arreter(motif,
                        [Anomalie("essayer plus de sessions, un trajet maximal plus long ou un minimum "
                                  "de coordonnateurs par session plus bas"
                                  + (", ou moins de lieux imposés" if lieux else ""))])
     if code_retour != 0 or absents:
-        return arreter("Optimisation sans résultat complet (voir calcul/optimiseur.log).",
+        return arreter(ARRET_ANORMAL,
                        [Anomalie(f"fichier absent : {nom}") for nom in absents])
     if assouplies:
         afficher("Attention : règles impossibles à respecter telles quelles, le calcul les a assouplies :")
@@ -493,5 +579,5 @@ def lancer_campagne(
         journal.append("- Règles assouplies : " + " ; ".join(assouplies))
     journal.append("- Statut : **terminé**")
     ecrire_journal(dossier, journal)
-    afficher(f"Terminé en {duree} min. Résultats : {dossier / 'resultats'}")
+    afficher(f"Terminé. Commencez par la feuille « Résumé » de l'Excel. Résultats : {dossier / 'resultats'}")
     return 0

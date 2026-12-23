@@ -74,6 +74,7 @@ SESSION_COLUMNS = [
     "population_mediane",
     "temps_trajet_min",
     "temps_trajet_moyen",
+    "temps_trajet_moyen_par_CC",
     "temps_trajet_median",
     "temps_trajet_max",
     "nombre_PC",
@@ -256,6 +257,9 @@ def build_session_export_rows(
                 "population_mediane": median(populations) if populations else 0,
                 "temps_trajet_min": min(travel_times) if travel_times else 0,
                 "temps_trajet_moyen": round(mean(travel_times), 2) if travel_times else 0,
+                "temps_trajet_moyen_par_CC": mean_travel_per_cc(
+                    [{"nombre_CC": a.nombre_CC, "temps_trajet_minutes": a.temps_trajet_minutes} for a in assignments]
+                ),
                 "temps_trajet_median": median(travel_times) if travel_times else 0,
                 "temps_trajet_max": max(travel_times) if travel_times else 0,
                 "nombre_PC": len(pc_assignments),
@@ -273,6 +277,18 @@ def build_session_export_rows(
             }
         )
     return rows
+
+
+def mean_travel_per_cc(rows: list[dict[str, Any]]) -> float:
+    """Trajet moyen d'un coordonnateur communal, au dixieme de minute.
+
+    ``temps_trajet_moyen`` et ``temps_moyen_global`` comptent chaque commune une
+    fois ; ici, une commune qui envoie deux CC compte deux fois, comme dans le
+    classeur remis a l'equipe metier.
+    """
+
+    total = sum(row["nombre_CC"] for row in rows)
+    return round(sum(row["nombre_CC"] * row["temps_trajet_minutes"] for row in rows) / total, 1) if total else 0.0
 
 
 def build_assignment_export_rows(
@@ -377,6 +393,7 @@ def build_statistics(
         "L": config.parameters.L,
         "T": config.parameters.T,
         "temps_moyen_global": round(mean(travel_times), 2) if travel_times else 0,
+        "temps_moyen_par_CC": mean_travel_per_cc(assignment_rows),
         "temps_max_global": max(travel_times) if travel_times else 0,
         "sessions_sous_remplies": sum(1 for row in session_rows if row["nombre_CC"] < config.parameters.L),
         "sessions_saturees": sum(1 for row in session_rows if row["nombre_CC"] == config.parameters.Q),

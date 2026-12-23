@@ -185,3 +185,33 @@ test("lieu imposé : ouvert par la proposition, protégé, contrôlé ; petite c
   assert.ok(!controle(M.reaffecter(r.modele, r.sessions.filter((s) => s !== imposee))).ok);
   assert.deepEqual(M.typesImposes(r.modele, { code: "C23", type: "PC" }), []);
 });
+
+test("en-têtes trouvés sous un titre, numéros de ligne du tableur gardés", () => {
+  const feuille = [["Liste EAR", "", ""], ["", "", ""], ["Code commune", "Catégorie", "Territoire EAR"], ["01001", "PC", "Nord"], ["01002", "XX", "Nord"]];
+  const i = M.trouverEntetes(feuille);
+  assert.equal(i, 2);
+  const { communes, anomalies } = M.controlerTableau(feuille[i], feuille.slice(i + 1), i + 2);
+  assert.equal(communes[0].ligne, 4);
+  assert.equal(anomalies[0].ligne, 5);
+  assert.equal(M.trouverEntetes([["a", "b"]]), -1);
+});
+
+test("trajet estimé près du maximum : évité dans le choix, signalé, score affiché inchangé", () => {
+  // C et D sont à 28 min estimées de A au plus : risqué si le maximum est 32, pas s'il est 60.
+  const large = petitModele([0, 1, 10], { T: 60, Q: 14, L: 1, f: 5, k: 5 });
+  const juste = petitModele([0, 1, 10], { T: 32, Q: 14, L: 1, f: 5, k: 5 });
+  const session = { id: "s1", pivot: "A", type: "PC" };
+  assert.equal(M.estimationRisquee(large, "C|A"), false);
+  assert.ok(M.estimationRisquee(juste, "C|A"));
+  assert.equal(M.coutArc(juste, "C", session) - M.coutArc(large, "C", session), 15 * REGLES.objective_weights.w_t);
+  assert.equal(M.estimationRisquee(M.construireModele(juste.communes, M.indexerTrajets(["A", "B"], [0, 1, 30]), REGLES, juste.params), "A|B"), false); // temps IGN connu
+  const r = M.reaffecter(juste, [session]);
+  const q = M.controlerSolution(juste, r);
+  assert.ok(q.indicateurs.risques > 0);
+  assert.ok(q.controles.some((c) => c.libelle === "Aucun trajet estimé près du maximum" && !c.ok && !c.grave));
+  assert.equal(q.objectif.total, r.objectif.total);
+});
+
+test("versions des scripts à jour (sinon : node outils/web/versions.js)", () => {
+  assert.deepEqual(require("../../outils/web/versions.js").versions(false), []);
+});

@@ -18,6 +18,12 @@ from travel_times.rate_limit import SharedRateLimiter, ign_limiter
 
 LOGGER = logging.getLogger(__name__)
 
+NO_PATH_MESSAGE = "no path found"
+"""Message du 404 de l'IGN quand aucun itineraire ne relie les deux points (statut ``no_path``).
+
+Tout autre 404 (adresse du service, ressource inconnue) reste une ``http_error``.
+"""
+
 
 class IgnRouteClient:
     """Client HTTP pour calculer des trajets routiers IGN.
@@ -118,10 +124,11 @@ class IgnRouteClient:
                     time.sleep(self.settings.backoff_initial_sec * (2 ** (attempt - 1)))
                     continue
                 if response.status_code >= 400:
+                    no_path = response.status_code == 404 and NO_PATH_MESSAGE in response.text.lower()
                     return RouteResult(
                         origin_insee=origin.insee_code,
                         destination_insee=destination.insee_code,
-                        route_status="http_error",
+                        route_status="no_path" if no_path else "http_error",
                         api_status_code=response.status_code,
                         api_error=response.text[:1000],
                         requested_by_user=requested_by_user,

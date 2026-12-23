@@ -68,5 +68,37 @@ test("dépôt pendant un autre commit : 409 réessayé, autre erreur signalée",
   depot.attente = 1;
   await depot.deposer(ID, "communes_ear2028.csv", new Uint8Array(1), {});
   assert.equal(appels.length, 3);
-  await assert.rejects(depot.ecrire("/x", new Uint8Array(1), "m"), /403/);
+  await assert.rejects(depot.ecrire("/x", new Uint8Array(1), "m"), /refuse l'accès/);
+});
+
+test("envoi : 404 en écriture est un échec, pas une demande envoyée", async () => {
+  const { f, appels } = fauxFetch([{ status: 404 }]);
+  const depot = new C.Depot({ jeton: "j", depot: "p/d" }, f);
+  await assert.rejects(depot.deposer(ID, "communes_ear2028.csv", new Uint8Array(1), {}), (e) => /expiré/.test(e.message) && !e.incertaine);
+  assert.equal(appels.length, 1);
+});
+
+test("réponse perdue : réessai, puis 422 accepté parce que le fichier est arrivé", async () => {
+  const recus = new Set();
+  let coupure = true;
+  const f = async (url, options) => {
+    if (options.method !== "PUT") return new Response(recus.has(url) ? "{}" : null, { status: recus.has(url) ? 200 : 404 });
+    if (recus.has(url)) return new Response("{}", { status: 422 });
+    recus.add(url);
+    if (coupure) { coupure = false; throw new TypeError("Failed to fetch"); }
+    return new Response("{}", { status: 201 });
+  };
+  const depot = new C.Depot({ jeton: "j", depot: "p/d" }, f);
+  depot.attente = 1;
+  await depot.deposer(ID, "communes_ear2028.csv", new Uint8Array(1), {});
+  assert.equal(recus.size, 2);
+  assert.equal(await depot.recue(ID), true);
+});
+
+test("réseau coupé : message en français, issue incertaine ; 422 sans fichier : échec", async () => {
+  const coupe = new C.Depot({ jeton: "j", depot: "p/d" }, async () => { throw new TypeError("Failed to fetch"); });
+  coupe.attente = 1;
+  await assert.rejects(coupe.ecrire("/x", new Uint8Array(1), "m"), (e) => /Connexion impossible/.test(e.message) && e.incertaine);
+  const { f } = fauxFetch([{ status: 422 }, { status: 404 }]);
+  await assert.rejects(new C.Depot({ jeton: "j", depot: "p/d" }, f).ecrire("/x", new Uint8Array(1), "m"), (e) => /422/.test(e.message) && !e.incertaine);
 });

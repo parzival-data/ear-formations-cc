@@ -8,7 +8,7 @@ Outil de répartition des coordonnateurs communaux (CC) de l'enquête annuelle d
 
 ## En bref
 
-Chaque commune envoie 1 ou 2 coordonnateurs (2 au-delà de 5 000 habitants) en formation dans une commune « pivot ». Le modèle choisit les pivots et l'affectation des communes en minimisant le temps de trajet, sous contraintes (trajet maximal, taille des sessions, nombre de sessions, sessions réservées aux petites communes « TPC »).
+Chaque commune envoie 1 ou 2 coordonnateurs (2 au-delà de 5 000 habitants) en formation dans une commune d'accueil, le lieu de formation (« pivot » dans le code). Le modèle choisit ces lieux et l'affectation des communes en minimisant le temps de trajet, sous contraintes (trajet maximal, taille des sessions, nombre de sessions, sessions réservées aux petites communes « TPC »).
 
 | Dossier | Contenu |
 |---|---|
