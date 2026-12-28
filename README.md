@@ -28,7 +28,7 @@
 <p align="center"><sub>Vrai résultat de la page, écran raccourci, sans fond de carte.<br>Liste inventée : 120 communes de l'Allier tirées au hasard, catégories fictives.</sub></p>
 
 > [!NOTE]
-> Outil indépendant, conçu par Timo Nogier (ENSAI) pendant son stage de première année à l'Insee Auvergne-Rhône-Alpes en 2026, puis repris en décembre. Ce n'est pas un site officiel, et aucun résultat du stage n'est publié ici.
+> Outil indépendant, conçu par Timo Nogier (ENSAI) pendant son stage de première année à l'Insee Auvergne-Rhône-Alpes en 2026, puis repris en décembre. Ce n'est pas un site officiel, et les données du stage ne sont pas publiées ici.
 
 ## Ce qu'il fait
 
