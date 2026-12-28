@@ -1,0 +1,32 @@
+Formations du recensement (ear-formations-cc)
+Copyright 2026 Timo Nogier
+https://github.com/parzival-data/ear-formations-cc
+
+Licence GNU Affero General Public License, version 3 seulement (AGPL-3.0-only) : voir LICENSE.
+Cette mention d'auteur est à conserver (section 7, point b).
+
+Les listes de communes déposées et les fichiers produits par l'outil (classeur, carte, rapport) ne sont pas couverts par cette licence.
+
+Restent sous leur propre licence :
+- SheetJS, Apache 2.0 : web/vendor/LICENSE-xlsx.txt
+- Leaflet, BSD-2-Clause : web/vendor/leaflet/LICENSE.txt
+- police Inter, SIL Open Font License 1.1 : web/vendor/inter/LICENSE-OFL.txt
+- données publiques reprises de l'IGN et de geo.api.gouv.fr (campagnes/, web/donnees/), et fond de carte
+  d'OpenStreetMap : licence de leur source.
+
+Les versions publiées jusqu'au commit f8ee59c (28/12/2026) l'ont été sous licence MIT et le restent.
+Pour une autre licence, écrire à l'auteur : https://github.com/parzival-data/ear-formations-cc/issues
+
+---
+
+English translation
+
+License: GNU Affero General Public License, version 3 only (AGPL-3.0-only), see LICENSE.
+This author notice must be kept (section 7, item b).
+
+The lists you submit and the files the tool produces (workbook, map, report) are not covered by this license.
+
+The components and public data listed above remain under their own licenses.
+
+Versions up to commit f8ee59c (28 December 2026) were released under the MIT license and remain so.
+For a different license, write to the author: https://github.com/parzival-data/ear-formations-cc/issues
