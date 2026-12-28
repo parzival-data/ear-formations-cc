@@ -1,30 +1,137 @@
-# Formations des coordonnateurs communaux (EAR)
+<p align="center">
+  <a href="https://parzival-data.github.io/ear-formations-cc/"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/banniere-sombre.svg">
+    <img src="docs/images/banniere-clair.svg" width="100%" alt="Formations du recensement. Où former les coordonnateurs communaux pour réduire leurs trajets ? Des communes, en bleu, sont reliées à quatre lieux de formation, en orange.">
+  </picture></a>
+</p>
 
-Outil de répartition des coordonnateurs communaux (CC) de l'enquête annuelle de recensement (EAR) en sessions de formation, conçu par Timo Nogier (ENSAI) pendant son stage de première année à l'Insee, direction régionale Auvergne-Rhône-Alpes (juin-juillet 2026), puis repris en décembre 2026.
+<p align="center">
+  Avant l'enquête de recensement, chaque commune envoie un ou deux coordonnateurs en formation.<br>
+  L'outil choisit où les réunir et qui va où, avec les temps de route de l'IGN.
+</p>
 
-- **Utiliser la page web** (aucune installation) : voir [docs/utilisation.md](docs/utilisation.md).
-- **Comprendre le code** : [docs/architecture.md](docs/architecture.md), puis le modèle mathématique dans [docs/modele/](docs/modele/probleme.md).
-- **Installer et lancer le code** : [docs/outils/installation.md](docs/outils/installation.md).
+<p align="center">
+  <b><a href="https://parzival-data.github.io/ear-formations-cc/">Ouvrir l'outil</a></b> ·
+  <a href="#essayer-en-une-minute">Essayer</a> ·
+  <a href="docs/utilisation.md">Mode d'emploi</a> ·
+  <a href="docs/modele/probleme.md">Modèle mathématique</a> ·
+  <a href="docs/architecture.md">Architecture</a>
+</p>
 
-## En bref
+<p align="center">
+  <a href="https://parzival-data.github.io/ear-formations-cc/"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/page-sombre.png">
+    <img src="docs/images/page-clair.png" width="85%" alt="Répartition proposée par la page : 12 sessions PC, 3 sessions TPC, 122 coordonnateurs, 18,4 minutes de trajet moyen, 38 au plus. Une carte relie chaque commune à son lieu de formation.">
+  </picture></a>
+</p>
 
-Chaque commune envoie 1 ou 2 coordonnateurs (2 au-delà de 5 000 habitants) en formation dans une commune d'accueil, le lieu de formation (« pivot » dans le code). Le modèle choisit ces lieux et l'affectation des communes en minimisant le temps de trajet, sous contraintes (trajet maximal, taille des sessions, nombre de sessions, sessions réservées aux petites communes « TPC »).
+<p align="center"><sub>Vrai résultat de la page, écran raccourci, sans fond de carte.<br>Liste inventée : 120 communes de l'Allier tirées au hasard, catégories fictives.</sub></p>
+
+> [!NOTE]
+> Outil indépendant, conçu par Timo Nogier (ENSAI) pendant son stage de première année à l'Insee Auvergne-Rhône-Alpes en 2026, puis repris en décembre. Ce n'est pas un site officiel, et aucun résultat du stage n'est publié ici.
+
+## Ce qu'il fait
+
+- **Il propose une répartition en quelques secondes.** Vous déposez un tableur, la page choisit les lieux et y rattache chaque commune.
+- **Il compte en temps de route, pas en kilomètres.** Plus d'un million de trajets d'Auvergne-Rhône-Alpes sont déjà calculés avec l'IGN. Un trajet inconnu est estimé, et signalé.
+- **Il vérifie avant de calculer.** Code inconnu, catégorie non reconnue, doublon : chaque ligne à corriger est indiquée.
+- **Vous gardez la main.** Imposez un lieu, retirez une session, changez le trajet maximal : la répartition se refait aussitôt.
+- **Il donne des fichiers prêts à servir** : un classeur Excel et une carte.
+- **La liste reste dans votre navigateur** tant que vous ne lancez pas le calcul définitif.
+
+## Essayer en une minute
+
+Rien à installer. Enregistrez ces lignes dans un fichier `communes.csv` :
+
+```csv
+Code commune;Catégorie;Territoire EAR
+26301;PC;Exemple
+26347;PC;Exemple
+26079;PC;Exemple
+26004;PC;Exemple
+26271;PC;Exemple
+26259;PC;Exemple
+26084;PC;Exemple
+26071;PC;Exemple
+```
+
+Sur [la page](https://parzival-data.github.io/ear-formations-cc/), choisissez l'année « Essai », puis déposez le fichier. L'outil réunit ces huit communes de la Drôme à Châteauneuf-sur-Isère, avec 18 minutes de trajet moyen et 33 au plus. Les catégories sont fictives : PC désigne une petite commune, TPC une très petite commune.
+
+## Deux calculs, deux usages
+
+| | Proposition rapide | Calcul définitif |
+| --- | --- | --- |
+| **Méthode** | Recherche locale et flot de coût minimal | Modèle exact, résolu par CP-SAT (OR-Tools) |
+| **Où** | Dans votre navigateur | En ligne avec un mot de passe, ou sur votre ordinateur |
+| **Durée** | Quelques secondes | 20 minutes environ, plus s'il manque des trajets |
+| **Garantie** | Règles vérifiées, pas forcément la meilleure solution | Règles vérifiées, et écart au meilleur résultat possible connu |
+
+Sur la liste inventée de l'image, la proposition rapide donne 18,4 minutes de trajet moyen avec 15 sessions. Le modèle exact, avec les mêmes temps de trajet, descend à 18,0 minutes avec 16 sessions et prouve qu'il ne peut pas faire mieux selon ses critères. Ce n'est qu'un exemple : une liste plus longue est bien plus difficile à résoudre.
+
+Le mot de passe du calcul en ligne est réservé à l'équipe qui utilise l'outil. Tout le reste de la page est libre.
+
+## Le modèle
+
+C'est un problème d'affectation avec ouverture de sites. Il faut choisir en même temps les sessions à ouvrir et la session de chaque commune, en minimisant :
+
+> **100 × trajets + 1000 × lieux peu adaptés + 20 × mélange des catégories**
+
+Les trajets sont comptés en minutes, une fois par coordonnateur. Une solution doit aussi respecter toutes ces règles, dont les seuils se modifient :
+
+| Règle | Valeur habituelle |
+| --- | --- |
+| Trajet maximal | 60 minutes |
+| Coordonnateurs par session | De 6 à 14 |
+| Nombre de sessions | 50 PC et 5 TPC au plus |
+| Coordonnateurs par commune | 1, ou 2 au-delà de 5 000 habitants |
+| Sessions TPC | Aucune commune PC |
+
+Après le calcul, un programme séparé recontrôle toutes les règles. Pour aller plus loin : [variables et objectif](docs/modele/variables-et-objectif.md), [contraintes](docs/modele/contraintes.md), [que faire s'il n'y a pas de solution](docs/modele/assouplissements.md).
+
+## Installer le calcul complet
+
+Avec Python 3.12 ou plus récent, depuis une copie de ce dépôt :
+
+```sh
+python -m venv .venv
+source .venv/bin/activate        # Windows : .venv\Scripts\activate
+python -m pip install -U pip setuptools wheel
+python -m pip install -e "code/campagne[local]" -e "code/optimiseur[xlsx]" -e code/temps-trajet
+python lancer.py mini-test       # vérifie l'installation sur 2 communes
+```
+
+Puis, avec votre liste :
+
+```sh
+ear controler communes.csv --annee 2028     # vérifie le fichier
+ear campagne essai communes.csv             # trajets manquants, calcul, Excel, carte et rapport
+```
+
+Les options sont dans le [mode d'emploi](docs/utilisation.md#2-pour-le-référent-technique--le-calcul-définitif), le reste dans le [guide d'installation](docs/outils/installation.md).
+
+## Ce qu'il ne fait pas
+
+- Il ignore les calendriers, les disponibilités et les formateurs.
+- Les trajets sont ceux d'une voiture. Hors d'Auvergne-Rhône-Alpes, la page ne donne que des estimations.
+- La proposition rapide reste provisoire, et le résultat final doit être relu par l'équipe qui organise les formations.
+
+La [liste complète](docs/modele/limites-du-modele.md) est dans la documentation du modèle.
+
+## Dans ce dépôt
 
 | Dossier | Contenu |
-|---|---|
-| `web/` | Page web : contrôle du fichier des communes, répartition rapide dans le navigateur, tableau Excel et carte, calcul définitif en ligne |
-| `code/campagne/` | Commande `ear` : contrôle et enrichissement du fichier, campagne complète |
-| `code/optimiseur/` | Modèle exact CP-SAT (OR-Tools) et réaffectation par flot |
-| `code/temps-trajet/` | Temps de trajet routiers (IGN Géoplateforme), cache commun |
-| `campagnes/` | Référentiel des communes et cache des temps de trajet |
-| `docs/` | Documentation |
+| --- | --- |
+| [`web/`](web/) | La page : contrôle du fichier, proposition rapide, carte, Excel |
+| [`code/campagne/`](code/campagne/) | La commande `ear`, du fichier reçu aux résultats |
+| [`code/optimiseur/`](code/optimiseur/) | Le modèle exact et ses contrôles |
+| [`code/temps-trajet/`](code/temps-trajet/) | Les temps de route de l'IGN |
+| [`campagnes/`](campagnes/) | Les communes et les trajets déjà calculés |
+| [`docs/`](docs/) | Le mode d'emploi, le modèle et l'architecture |
 
-Ce dépôt est une copie publique générée automatiquement : les modifications se font dans le dépôt de travail (privé), puis sont recopiées ici. Il ne contient aucune donnée de travail interne : ni catégories PC/TPC, ni territoires, ni résultats du stage. Dans la documentation, les identifiants D-xxx (décisions) et Qxx (questions), ainsi que les chemins `donnees/`, `05-resultats/` ou `08-archives/`, renvoient au dépôt de travail et ne sont pas publiés ici.
+Ce dépôt est la copie publique d'un dépôt de travail privé. Les codes du type D-012 ou Q03 et quelques chemins cités dans la documentation renvoient à ce dernier. Les catégories PC et TPC réelles et les territoires n'y figurent pas.
 
-## Sources des données
+## Sources et licence
 
-Temps de trajet : IGN Géoplateforme, service d'itinéraire. Communes, population et coordonnées : geo.api.gouv.fr. Fonds de carte : © les contributeurs d'OpenStreetMap. Bibliothèques de la page : SheetJS (Apache 2.0), Leaflet (BSD-2).
+Temps de trajet : IGN, service d'itinéraire de la Géoplateforme. Communes, population et coordonnées : geo.api.gouv.fr. Fond de carte : © les contributeurs d'OpenStreetMap. La page utilise SheetJS (Apache 2.0), Leaflet (BSD-2) et la police Inter (OFL).
 
-## Licence
-
-Code et documentation sous licence MIT (voir [LICENSE](LICENSE)) : chacun peut les réutiliser, les modifier et les redistribuer en citant l'auteur. Les données publiques reprises ici gardent la licence de leur source (IGN, geo.api.gouv.fr, OpenStreetMap).
+Le code et la documentation sont sous [licence MIT](LICENSE) : vous pouvez les réutiliser et les modifier en citant l'auteur. Les données publiques gardent la licence de leur source.
