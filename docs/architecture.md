@@ -25,6 +25,7 @@ Statique, sans serveur : GitHub Pages la publie depuis `web/` (`.github/workflow
 - `app.js` : interface (dépôt du fichier, répartition proposée, carte Leaflet, export Excel avec SheetJS, carte en image PNG dessinée dans la page, lancement et suivi du calcul définitif).
 - `calcul.js` : fil de calcul (Web Worker) qui lance `proposerSessions` sans figer la page ; repli sur le calcul dans la page si le navigateur refuse.
 - `vendor/inter/` : police Inter (licence OFL), embarquée pour ne charger aucune police depuis un service tiers.
+- `images/` : icône et illustration d'ouverture (`outils/web/dessiner_region.py`), selon la [charte graphique](charte-graphique.md).
 - `donnees/` : référentiel des communes, temps de trajet IGN par département d'origine (`trajets/DD.json`, chargés selon le fichier déposé ; `trajets/index.json` donne les dates de calcul affichées par la page ; une paire au-delà de 120 min est gardée à 121), règles du modèle et estimation des trajets inconnus (droite minutes = a + b × km calée sur le cache) ; produit par `outils/web/construire_donnees.py`.
 - `donnees/massifs.json` : trois ou quatre points par grand massif, écrits à la main, reliés sur la carte par un trait marron épais ; repère visuel, sans effet sur le calcul.
 - `vendor/` : SheetJS et Leaflet copiés localement (aucun CDN).

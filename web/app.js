@@ -8,6 +8,9 @@
   const COULEURS = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#14285f", "#e377c2", "#7f7f7f", "#bcbd22"];
 
   const MASSIF = "#6b3410";
+  // Carte en image : couleur et police de titre de la charte (déjà chargées par la page).
+  const NUIT = "#0b2b52";
+  const TITRES = '"Barlow Semi Condensed", "Arial Narrow", sans-serif';
 
   const etat = {
     referentiel: new Map(), trajets: null, regles: null, codesTrajets: [], infoTrajets: null, departementsCharges: new Set(),
@@ -852,7 +855,7 @@
           { pane: "liens", color: teinte, weight: trajet.long ? 5 : 2, opacity: trajet.long ? 1 : 0.8, dashArray: trajet.estime ? "2 6" : null }))
           .bindTooltip(bulle, { sticky: true }).addTo(calqueLiens);
       }
-      horsClavier(L.circleMarker([c.lat, c.lon], { radius: pivots.has(c.code) ? 8 : 4, color: teinte, fillColor: teinte, fillOpacity: pivots.has(c.code) ? 1 : 0.6, weight: pivots.has(c.code) ? 3 : 1 }))
+      horsClavier(L.circleMarker([c.lat, c.lon], { radius: pivots.has(c.code) ? 9 : 4, color: pivots.has(c.code) ? "#ffffff" : teinte, fillColor: teinte, fillOpacity: pivots.has(c.code) ? 1 : 0.6, weight: pivots.has(c.code) ? 2 : 1 }))
         .bindTooltip(bulle).addTo(calqueCommunes);
       // Plusieurs sessions au même lieu : un petit disque de la couleur d'une autre session.
       const autre = accueillies.find((s) => s.id !== sid);
@@ -980,7 +983,7 @@
       g.beginPath(); g.arc(x, y, 5, 0, 2 * Math.PI); g.fill();
     }
     const vus = new Set();
-    g.font = "bold 17px system-ui, sans-serif";
+    g.font = `700 21px ${TITRES}`;
     g.textBaseline = "middle";
     g.lineJoin = "round";
     resultat.sessions.forEach((s, i) => {
@@ -997,16 +1000,19 @@
       g.fillStyle = "#111111"; g.fillText(texte, x + 15, y);
     });
     const st = statistiques();
-    g.fillStyle = "#111111";
+    g.fillStyle = NUIT;
+    g.fillRect(0, 0, largeur, legende);
+    g.fillStyle = "#ffffff";
     g.textBaseline = "alphabetic";
-    g.font = "bold 34px system-ui, sans-serif";
+    g.font = `700 42px ${TITRES}`;
     g.fillText(`Formations des coordonnateurs EAR ${etat.annee === M.ESSAI ? "(essai)" : etat.annee} : répartition provisoire`, marge, 56);
-    g.font = "22px system-ui, sans-serif";
-    g.fillStyle = "#444444";
+    g.font = '22px "Inter", sans-serif';
+    g.fillStyle = "#d5e4f6";
     g.fillText(`${resultat.sessions.length} sessions, ${st.cc} coordonnateurs, trajet moyen ${virgule(st.moyen)} min, le plus long ${st.max} min.` +
       " Gros points : lieux de formation ; petits points : communes, de la couleur de leur lieu" +
-      (st.nonAffectees.length ? " ; noirs : sans session." : "."), marge, 94);
-    g.font = "16px system-ui, sans-serif";
+      (st.nonAffectees.length ? " ; noirs : sans session." : "."), marge, 94, largeur - 2 * marge);
+    g.font = '16px "Inter", sans-serif';
+    g.fillStyle = "#51606f";
     g.fillText(`Calcul rapide du ${new Date().toLocaleDateString("fr-FR")}, avant le calcul définitif. Trait épais : trajet proche du maximum${st.estimes ? " ; tirets : temps estimé" : ""}. Coordonnées : geo.api.gouv.fr.` +
       (massifs ? " Traits marron : grands massifs (tracé schématique)." : ""), marge, hauteur - 24);
     return toile;
