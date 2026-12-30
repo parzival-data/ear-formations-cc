@@ -1,0 +1,7 @@
+{
+  "titre": "Formations du recensement",
+  "description": "Où former les coordonnateurs communaux pour réduire leurs trajets ? Un outil d’optimisation conçu pendant mon stage à l’Insee, avec Python et OR-Tools.",
+  "etat": "Stage 2026",
+  "liens": [{ "texte": "Ouvrir l’outil", "url": "https://parzival-data.github.io/ear-formations-cc/" }],
+  "alt": "Communes reliées à trois lieux de formation, exemple inventé"
+}
